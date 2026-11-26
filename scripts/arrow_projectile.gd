@@ -17,6 +17,7 @@ var _has_hit: bool = false
 # SFX Streams (Akan aktif otomatis saat file audio telah diisi)
 var fly_sfx: AudioStream = null
 var hit_sfx: AudioStream = null
+var source_weapon: Dictionary = {}
 
 @onready var trail_particles: CPUParticles3D = get_node_or_null("TrailParticles")
 @onready var fly_audio: AudioStreamPlayer3D = get_node_or_null("FlyAudio")
@@ -35,7 +36,7 @@ func _ready() -> void:
 		fly_audio.play()
 
 ## Inisialisasi posisi tembak, arah laju panah, dan parameter damage
-func setup(spawn_pos: Vector3, shoot_dir: Vector3, dmg: float = 45.0, knockback: float = 8.0, col: Color = Color(0.85, 0.45, 1.0), sfx_fly: AudioStream = null, sfx_hit: AudioStream = null) -> void:
+func setup(spawn_pos: Vector3, shoot_dir: Vector3, dmg: float = 45.0, knockback: float = 8.0, col: Color = Color(0.85, 0.45, 1.0), sfx_fly: AudioStream = null, sfx_hit: AudioStream = null, weapon_data: Dictionary = {}) -> void:
 	global_position = spawn_pos
 	direction = shoot_dir.normalized()
 	damage = dmg
@@ -43,6 +44,7 @@ func setup(spawn_pos: Vector3, shoot_dir: Vector3, dmg: float = 45.0, knockback:
 	trail_color = col
 	fly_sfx = sfx_fly
 	hit_sfx = sfx_hit
+	source_weapon = weapon_data
 	
 	if not direction.is_zero_approx():
 		var up_vec = Vector3.UP
@@ -80,7 +82,7 @@ func _handle_collision(target: Node) -> void:
 		enemy = enemy.get_parent()
 		
 	if enemy.has_method("take_damage"):
-		enemy.take_damage(damage)
+		enemy.take_damage(damage, source_weapon)
 		if "velocity" in enemy:
 			var push = direction
 			push.y = 0.25

@@ -9,6 +9,7 @@ enum Element {EARTH, ICE, LAVA, LIGHTNING, WIND}
 enum State {IDLE, PATROL, CHASE, ATTACK, HIT, DEAD}
 
 signal died(golem: Node)
+signal hit_taken(golem: Node)
 
 const SPECIAL_ATTACK_SCENES = {
 	Element.WIND: preload("res://assets/3dassets/golem/wind/shinra_tensei.glb"),
@@ -60,8 +61,17 @@ var current_attack_hit_time: float = 0.35
 var has_dealt_damage_this_attack: bool = false
 var label_title: Label3D = null
 var label_hp: Label3D = null
+var label_status: Label3D = null
 var model_node: Node3D = null
 var collision_shape: CollisionShape3D = null
+var _body_meshes: Array[MeshInstance3D] = []
+var _flash_mat: StandardMaterial3D = null
+var _flash_seq: int = 0
+
+var active_status: String = ""
+var status_timer: float = 0.0
+var status_tick_accum: float = 0.0
+var status_dps: float = 0.0
 
 func _ready() -> void:
 	add_to_group("enemies")
@@ -74,6 +84,8 @@ func _ready() -> void:
 	
 	model_node = get_node_or_null("Model")
 	collision_shape = get_node_or_null("CollisionShape3D")
+	if model_node:
+		_collect_meshes(model_node)
 	
 	_find_anim_player(self)
 	_setup_overhead_ui()
@@ -143,6 +155,16 @@ func _setup_overhead_ui() -> void:
 	label_title.modulate = element_color
 	add_child(label_title)
 	
+	# Status Kimia Billboard di atas nama golem
+	label_status = Label3D.new()
+	label_status.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label_status.position = Vector3(0, head_y + 0.56, 0)
+	label_status.font_size = 22
+	label_status.outline_size = 5
+	label_status.outline_modulate = Color.BLACK
+	label_status.visible = false
+	add_child(label_status)
+
 	# Bar HP Text
 	label_hp = Label3D.new()
 	label_hp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
@@ -152,6 +174,18 @@ func _setup_overhead_ui() -> void:
 	label_hp.outline_modulate = Color.BLACK
 	add_child(label_hp)
 	_update_hp_display()
+
+func _update_status_display() -> void:
+	if not label_status:
+		return
+	if active_status.is_empty() or status_timer <= 0.0 or current_state == State.DEAD:
+		label_status.visible = false
+		return
+	var meta: Dictionary = GameData.STATUS_DISPLAY.get(active_status, {})
+	var lbl: String = meta.get("label", active_status.to_upper())
+	label_status.text = "[%s %ds]" % [lbl, ceili(status_timer)]
+	label_status.modulate = meta.get("color", Color.WHITE)
+	label_status.visible = true
 
 func _update_hp_display() -> void:
 	if not label_hp:
@@ -188,6 +222,9 @@ func _physics_process(delta: float) -> void:
 	if special_attack_timer > 0.0:
 		special_attack_timer -= delta
 	state_timer += delta
+	_process_chemical_status(delta)
+	if current_state == State.DEAD:
+		return
 
 	# Cari player jika belum terdeteksi
 	if not is_instance_valid(player):
@@ -232,8 +269,9 @@ func _physics_process(delta: float) -> void:
 					_set_state(State.IDLE)
 				else:
 					var dir = to_target.normalized()
-					velocity.x = dir.x * walk_speed
-					velocity.z = dir.z * walk_speed
+					var spd_mult: float = 0.85 if active_status == "wet" else 1.0
+					velocity.x = dir.x * walk_speed * spd_mult
+					velocity.z = dir.z * walk_speed * spd_mult
 					_rotate_towards(dir, delta)
 
 		State.CHASE:
@@ -250,8 +288,9 @@ func _physics_process(delta: float) -> void:
 				var to_player = player.global_position - global_position
 				to_player.y = 0.0
 				var dir = to_player.normalized()
-				velocity.x = dir.x * chase_speed
-				velocity.z = dir.z * chase_speed
+				var spd_mult: float = 0.85 if active_status == "wet" else 1.0
+				velocity.x = dir.x * chase_speed * spd_mult
+				velocity.z = dir.z * chase_speed * spd_mult
 				_rotate_towards(dir, delta)
 
 		State.ATTACK:
@@ -350,12 +389,20 @@ func _set_state(new_state: State) -> void:
 				anim_player.play(current_attack_variant, 0.15)
 			elif anim_player.has_animation("Attack"):
 				anim_player.play("Attack", 0.15)
+			_spawn_attack_telegraph()
 		State.HIT:
 			anim_player.speed_scale = 1.0
+			_play_golem_sfx("res://assets/audio/sword_hit.wav", 0.7, -3.0)
 			if anim_player.has_animation("Hit"):
 				anim_player.play("Hit", 0.1)
 		State.DEAD:
 			remove_from_group("enemies")
+			active_status = ""
+			status_timer = 0.0
+			status_dps = 0.0
+			if label_status:
+				label_status.hide()
+			_play_golem_sfx("res://assets/audio/water_sword/charged-up-sword-slash.MP3", 0.48, 0.0)
 			died.emit(self)
 			collision_layer = 0
 			collision_mask = 1
@@ -456,7 +503,11 @@ func _is_player_alive() -> bool:
 		return false
 	return true
 
+func _get_outgoing_damage(base_dmg: float) -> float:
+	return base_dmg * (0.8 if active_status == "alkali" else 1.0)
+
 func _execute_ground_slam() -> void:
+	_play_golem_sfx("res://assets/audio/sword_swing3.wav", 0.55, 1.0)
 	# Efek hantam tanah: cek jarak ke player
 	if _is_player_alive():
 		var d = global_position.distance_to(player.global_position)
@@ -466,9 +517,10 @@ func _execute_ground_slam() -> void:
 			knock_dir.y = 0.4
 			if "velocity" in player:
 				player.velocity += knock_dir * 12.0
+			var dmg := _get_outgoing_damage(attack_damage)
 			if player.has_method("take_damage"):
-				player.take_damage(attack_damage)
-			print("[Golem %s] Menghantam player dengan damage %d!" % [golem_title, attack_damage])
+				player.take_damage(dmg)
+			print("[Golem %s] Menghantam player dengan damage %d!" % [golem_title, dmg])
 
 func _execute_special_attack() -> void:
 	var parent_scene = get_parent()
@@ -490,6 +542,7 @@ func _execute_special_attack() -> void:
 			_execute_fallback_special(parent_scene)
 
 func _execute_shinra_tensei(parent_scene: Node) -> void:
+	_play_golem_sfx("res://assets/audio/water_sword/charged-up-sword-slash.MP3", 0.6, 2.0)
 	if special_attack_scene:
 		var effect = special_attack_scene.instantiate()
 		parent_scene.add_child(effect)
@@ -528,11 +581,13 @@ func _execute_shinra_tensei(parent_scene: Node) -> void:
 			
 			if "velocity" in player:
 				player.velocity += push_dir.normalized() * 22.0
+			var dmg := _get_outgoing_damage(special_attack_damage)
 			if player.has_method("take_damage"):
-				player.take_damage(special_attack_damage)
-			print("[Golem %s] Shinra Tensei menghempaskan player! Damage %d" % [golem_title, special_attack_damage])
+				player.take_damage(dmg)
+			print("[Golem %s] Shinra Tensei menghempaskan player! Damage %d" % [golem_title, dmg])
 
 func _execute_doton_doryuheki(parent_scene: Node) -> void:
+	_play_golem_sfx("res://assets/audio/sword_swing3.wav", 0.48, 3.0)
 	var forward = -global_transform.basis.z.normalized()
 	if special_attack_scene:
 		var wall = special_attack_scene.instantiate()
@@ -589,9 +644,10 @@ func _execute_doton_doryuheki(parent_scene: Node) -> void:
 			
 			if "velocity" in player:
 				player.velocity += launch_dir.normalized() * 16.0
+			var dmg := _get_outgoing_damage(special_attack_damage)
 			if player.has_method("take_damage"):
-				player.take_damage(special_attack_damage)
-			print("[Golem %s] Doton Doryuheki menghantam player dari tanah! Damage %d" % [golem_title, special_attack_damage])
+				player.take_damage(dmg)
+			print("[Golem %s] Doton Doryuheki menghantam player dari tanah! Damage %d" % [golem_title, dmg])
 
 func _execute_ice_spike(parent_scene: Node) -> void:
 	if not special_attack_scene:
@@ -666,7 +722,7 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 		return
 	
 	# Phase 3: Menyerang maju bersamaan
-	var spike_dmg = special_attack_damage * 0.45 # ~16 damage per spike
+	var spike_dmg = _get_outgoing_damage(special_attack_damage) * 0.45 # ~16 damage per spike
 	for spike in spikes:
 		if not is_instance_valid(spike):
 			continue
@@ -702,6 +758,7 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 		var fly_tw = spike.create_tween()
 		fly_tw.tween_property(spike, "global_position", fly_target, 1.0)
 		fly_tw.tween_callback(spike.queue_free)
+	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.MP3", 1.35, -2.0)
 
 func _execute_throw_lava_ball(parent_scene: Node) -> void:
 	if not special_attack_scene:
@@ -804,12 +861,13 @@ func _execute_throw_lava_ball(parent_scene: Node) -> void:
 	area.add_child(col)
 	ball.add_child(area)
 
+	var lava_dmg := _get_outgoing_damage(special_attack_damage)
 	var hit_callable = func(body: Node3D):
 		if not is_instance_valid(ball):
 			return
 		if body.is_in_group("player") or body == player:
 			if body.has_method("take_damage"):
-				body.take_damage(special_attack_damage)
+				body.take_damage(lava_dmg)
 				var burn_tw = body.create_tween()
 				for i in 3:
 					burn_tw.tween_interval(1.0)
@@ -831,6 +889,7 @@ func _execute_throw_lava_ball(parent_scene: Node) -> void:
 	fly_tw.tween_property(ball, "global_position", fly_target, 0.9)
 	fly_tw.parallel().tween_property(ball, "rotation:x", ball.rotation.x + PI * 4.0, 0.9)
 	fly_tw.tween_callback(ball.queue_free)
+	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.MP3", 0.65, 0.0, ball.global_position)
 
 static var _thunderstruck_anim: Animation = null
 
@@ -844,6 +903,7 @@ func _execute_thunderstruck(parent_scene: Node) -> void:
 		return
 
 	var strike_pos = player.global_position if _is_player_alive() else (global_position - global_transform.basis.z * 4.0)
+	_spawn_telegraph_ring(strike_pos, 4.2, 0.37, Color(1.0, 0.88, 0.25))
 	var effect = special_attack_scene.instantiate()
 	parent_scene.add_child(effect)
 	effect.global_position = strike_pos
@@ -878,6 +938,8 @@ func _execute_thunderstruck(parent_scene: Node) -> void:
 	if not is_instance_valid(effect):
 		return
 
+	_play_golem_sfx("res://assets/audio/golem/lightning/lightning-skill_golem.mp3", 1.0, 2.0, strike_pos)
+
 	if impact_light:
 		impact_light.light_energy = 8.0
 		var tw = effect.create_tween()
@@ -892,9 +954,10 @@ func _execute_thunderstruck(parent_scene: Node) -> void:
 			knock_dir.y = 0.6
 			if "velocity" in player:
 				player.velocity += knock_dir.normalized() * 16.0
+			var dmg := _get_outgoing_damage(special_attack_damage)
 			if player.has_method("take_damage"):
-				player.take_damage(special_attack_damage)
-			print("[Golem %s] Thunderstruck menyambar player! Damage %d" % [golem_title, int(special_attack_damage)])
+				player.take_damage(dmg)
+			print("[Golem %s] Thunderstruck menyambar player! Damage %d" % [golem_title, int(dmg)])
 
 	tree.create_timer(1.0, false).timeout.connect(func():
 		if is_instance_valid(effect):
@@ -917,12 +980,94 @@ func _execute_fallback_special(parent_scene: Node) -> void:
 	
 	_execute_ground_slam()
 
-func take_damage(amount: float) -> void:
+func _process_chemical_status(delta: float) -> void:
+	if active_status.is_empty():
+		return
+	status_timer -= delta
+	if status_dps > 0.0:
+		status_tick_accum += delta
+		while status_tick_accum >= 1.0:
+			status_tick_accum -= 1.0
+			_apply_status_dot(status_dps)
+			if current_state == State.DEAD:
+				return
+	if status_timer <= 0.0:
+		active_status = ""
+		status_timer = 0.0
+		status_dps = 0.0
+		status_tick_accum = 0.0
+	_update_status_display()
+
+func _apply_status_dot(dot_dmg: float) -> void:
 	if current_state == State.DEAD:
 		return
-		
-	current_health = max(0.0, current_health - amount)
+	current_health = max(0.0, current_health - dot_dmg)
 	_update_hp_display()
+	var meta: Dictionary = GameData.STATUS_DISPLAY.get(active_status, {})
+	_spawn_floating_text("-%d" % roundi(dot_dmg), meta.get("color", Color.ORANGE), 0.85)
+	if current_health <= 0.0:
+		is_aggroed = false
+		_set_state(State.DEAD)
+
+func take_damage(amount: float, weapon_data: Dictionary = {}, allow_reaction: bool = true) -> void:
+	if current_state == State.DEAD:
+		return
+
+	var vuln_mult := 1.0
+	if active_status == "acid":
+		vuln_mult = 1.25
+	elif active_status == "brittle":
+		vuln_mult = 1.20
+
+	var total_damage := amount * vuln_mult
+	var triggered_stagger := false
+
+	if not weapon_data.is_empty() and allow_reaction:
+		var eval: Dictionary = GameData.evaluate_hit(weapon_data, element_type, active_status)
+		var elem_mult: float = float(eval["multiplier"])
+		var rx_bonus: float = float(eval["reaction_bonus"])
+		total_damage = amount * vuln_mult * elem_mult + rx_bonus
+
+		var next_status: String = eval["apply_status"]
+		if bool(eval["consumed_status"]) and next_status.is_empty():
+			active_status = ""
+			status_timer = 0.0
+			status_dps = 0.0
+			status_tick_accum = 0.0
+		elif not next_status.is_empty():
+			if active_status != next_status:
+				status_tick_accum = 0.0
+			active_status = next_status
+			status_timer = float(eval["status_duration"])
+			status_dps = float(eval["status_dps"])
+		_update_status_display()
+
+		var rx_name: String = eval["reaction_name"]
+		var eff_tag: String = eval["effectiveness_tag"]
+		if not rx_name.is_empty():
+			triggered_stagger = bool(eval["reaction_stagger"])
+			var rx_col: Color = eval["reaction_color"]
+			_spawn_floating_text("%s %d" % [rx_name, roundi(total_damage)], rx_col, 1.35)
+			_spawn_reaction_burst(rx_col)
+			var aoe_rad: float = float(eval["reaction_aoe"])
+			if aoe_rad > 0.0 and is_inside_tree() and get_tree():
+				var splash := rx_bonus * 0.75
+				for other in get_tree().get_nodes_in_group("enemies"):
+					if other != self and is_instance_valid(other) and other.has_method("take_damage"):
+						if global_position.distance_to(other.global_position) <= aoe_rad:
+							other.take_damage(splash, {}, false)
+		elif not eff_tag.is_empty():
+			var col := Color(0.45, 1.0, 0.6) if elem_mult > 1.0 else Color(0.75, 0.75, 0.78)
+			_spawn_floating_text("%d %s" % [roundi(total_damage), eff_tag], col, 1.1 if elem_mult > 1.0 else 0.9)
+		else:
+			_spawn_floating_text("%d" % roundi(total_damage), Color(0.95, 0.92, 0.85), 1.0)
+	else:
+		_spawn_floating_text("%d" % roundi(total_damage), Color(0.95, 0.92, 0.85), 0.95)
+
+	current_health = max(0.0, current_health - total_damage)
+	_update_hp_display()
+	_flash_hit_material()
+	hit_taken.emit(self)
 	
 	if current_health <= 0.0:
 		is_aggroed = false
@@ -934,4 +1079,170 @@ func take_damage(amount: float) -> void:
 			to_p.y = 0.0
 			if not to_p.is_zero_approx():
 				_rotate_towards(to_p.normalized(), 1.0)
-		_set_state(State.HIT)
+		if triggered_stagger or current_state != State.ATTACK:
+			_set_state(State.HIT)
+
+func _spawn_floating_text(msg: String, col: Color, scale_mult: float = 1.0) -> void:
+	if not is_inside_tree():
+		return
+	var parent_node := get_parent()
+	if not parent_node:
+		parent_node = self
+	var lbl := Label3D.new()
+	parent_node.add_child(lbl)
+	var base_y: float = (label_title.position.y + 0.3) if label_title else 2.8
+	lbl.global_position = global_position + Vector3(randf_range(-0.35, 0.35), base_y, randf_range(-0.2, 0.2))
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.no_depth_test = true
+	lbl.text = msg
+	lbl.font_size = roundi(32 * scale_mult)
+	lbl.outline_size = 6
+	lbl.outline_modulate = Color.BLACK
+	lbl.modulate = col
+	var tw := lbl.create_tween().set_parallel(true)
+	tw.tween_property(lbl, "global_position:y", lbl.global_position.y + 1.1, 0.85).set_ease(Tween.EASE_OUT)
+	tw.tween_property(lbl, "modulate:a", 0.0, 0.85).set_ease(Tween.EASE_IN)
+	tw.chain().tween_callback(lbl.queue_free)
+
+func _spawn_reaction_burst(col: Color) -> void:
+	if not is_inside_tree():
+		return
+	var parent_node := get_parent()
+	if not parent_node:
+		return
+	var burst := CPUParticles3D.new()
+	parent_node.add_child(burst)
+	burst.global_position = global_position + Vector3(0, 1.25, 0)
+	burst.emitting = true
+	burst.one_shot = true
+	burst.explosiveness = 0.95
+	burst.lifetime = 0.55
+	burst.amount = 28
+	burst.spread = 180.0
+	burst.gravity = Vector3(0, -2.5, 0)
+	burst.initial_velocity_min = 3.5
+	burst.initial_velocity_max = 7.5
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = 4.0
+	var sphere := SphereMesh.new()
+	sphere.radius = 0.08
+	sphere.height = 0.16
+	sphere.material = mat
+	burst.mesh = sphere
+	get_tree().create_timer(0.65, false).timeout.connect(burst.queue_free)
+
+	if ResourceLoader.exists("res://assets/audio/water_sword/charged-slash.MP3"):
+		var sfx := AudioStreamPlayer3D.new()
+		sfx.stream = load("res://assets/audio/water_sword/charged-slash.MP3")
+		sfx.pitch_scale = 1.35
+		sfx.volume_db = -4.0
+		sfx.max_distance = 45.0
+		parent_node.add_child(sfx)
+		sfx.global_position = global_position + Vector3(0, 1.25, 0)
+		sfx.play()
+		sfx.finished.connect(sfx.queue_free)
+
+func _collect_meshes(node: Node) -> void:
+	if node is MeshInstance3D:
+		_body_meshes.append(node)
+	for c in node.get_children():
+		_collect_meshes(c)
+
+func _flash_hit_material() -> void:
+	if _body_meshes.is_empty() or not is_inside_tree() or not get_tree():
+		return
+	if _flash_mat == null:
+		_flash_mat = StandardMaterial3D.new()
+		_flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		_flash_mat.albedo_color = Color(1.0, 0.96, 0.88, 0.55)
+		_flash_mat.emission_enabled = true
+		_flash_mat.emission = Color(1.0, 0.96, 0.88)
+		_flash_mat.emission_energy_multiplier = 1.8
+	_flash_seq += 1
+	var my_seq := _flash_seq
+	for m in _body_meshes:
+		if is_instance_valid(m):
+			m.material_overlay = _flash_mat
+	get_tree().create_timer(0.09, false).timeout.connect(func():
+		if my_seq == _flash_seq:
+			for m in _body_meshes:
+				if is_instance_valid(m):
+					m.material_overlay = null
+	)
+
+func _spawn_attack_telegraph() -> void:
+	if current_attack_variant == "Spesial Attack":
+		match element_type:
+			Element.WIND:
+				_spawn_telegraph_ring(global_position, 7.0, current_attack_hit_time, element_color)
+			Element.EARTH:
+				var forward := -global_transform.basis.z.normalized()
+				var dist := 2.8 if (collision_shape and collision_shape.position.y > 1.3) else 2.2
+				_spawn_telegraph_ring(global_position + forward * dist, 3.6, current_attack_hit_time, Color(0.95, 0.6, 0.25))
+	else:
+		_spawn_telegraph_ring(global_position, attack_range * 1.25, current_attack_hit_time, Color(0.95, 0.3, 0.25))
+
+func _spawn_telegraph_ring(pos: Vector3, radius: float, duration: float, col: Color) -> void:
+	if duration <= 0.05 or not is_inside_tree():
+		return
+	var parent_node := get_parent()
+	if not parent_node:
+		return
+
+	var root_ring := Node3D.new()
+	parent_node.add_child(root_ring)
+	root_ring.global_position = Vector3(pos.x, pos.y + 0.06, pos.z)
+
+	var outer_mesh := CylinderMesh.new()
+	outer_mesh.top_radius = radius
+	outer_mesh.bottom_radius = radius
+	outer_mesh.height = 0.02
+	outer_mesh.radial_segments = 24
+	var outer_mat := StandardMaterial3D.new()
+	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	outer_mat.albedo_color = Color(col.r, col.g, col.b, 0.18)
+	var outer_inst := MeshInstance3D.new()
+	outer_inst.mesh = outer_mesh
+	outer_inst.material_override = outer_mat
+	root_ring.add_child(outer_inst)
+
+	var inner_mesh := CylinderMesh.new()
+	inner_mesh.top_radius = radius
+	inner_mesh.bottom_radius = radius
+	inner_mesh.height = 0.03
+	inner_mesh.radial_segments = 24
+	var inner_mat := StandardMaterial3D.new()
+	inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	inner_mat.albedo_color = Color(col.r, col.g, col.b, 0.36)
+	var inner_inst := MeshInstance3D.new()
+	inner_inst.mesh = inner_mesh
+	inner_inst.material_override = inner_mat
+	inner_inst.scale = Vector3(0.1, 1.0, 0.1)
+	root_ring.add_child(inner_inst)
+
+	var tw := root_ring.create_tween()
+	tw.tween_property(inner_inst, "scale", Vector3.ONE, duration).set_ease(Tween.EASE_OUT)
+	tw.tween_callback(root_ring.queue_free)
+
+func _play_golem_sfx(path: String, pitch: float = 1.0, vol_db: float = 0.0, pos: Vector3 = Vector3.ZERO) -> void:
+	if not is_inside_tree() or not ResourceLoader.exists(path):
+		return
+	var parent_node := get_parent()
+	if not parent_node:
+		return
+	var sfx := AudioStreamPlayer3D.new()
+	sfx.stream = load(path)
+	sfx.pitch_scale = pitch
+	sfx.volume_db = vol_db
+	sfx.max_distance = 45.0
+	parent_node.add_child(sfx)
+	sfx.global_position = global_position + Vector3(0, 1.2, 0) if pos == Vector3.ZERO else pos
+	sfx.play()
+	sfx.finished.connect(sfx.queue_free)

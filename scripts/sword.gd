@@ -254,6 +254,18 @@ func play_attack_effect(combo_index: int) -> void:
 	slash_timer = slash_durations[(combo_index - 1) % slash_durations.size()]
 
 
+func play_hit_effect(hit_pos: Vector3 = Vector3.ZERO) -> void:
+	if not audio_hit:
+		return
+	if not audio_hit.stream and ResourceLoader.exists("res://assets/audio/sword_hit.wav"):
+		audio_hit.stream = load("res://assets/audio/sword_hit.wav")
+	if audio_hit.stream:
+		if hit_pos != Vector3.ZERO and audio_hit.is_inside_tree():
+			audio_hit.global_position = hit_pos
+		audio_hit.pitch_scale = randf_range(0.92, 1.12)
+		audio_hit.play()
+
+
 ## -------------------------------------------------------------
 ## 6. PROSES FRAME: Perekaman Titik & Rendering Trail Tebasan
 ## -------------------------------------------------------------

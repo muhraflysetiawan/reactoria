@@ -1,6 +1,7 @@
 [gd_scene format=3 uid="uid://b8bq8ubtlekcb"]
 
 [ext_resource type="PackedScene" uid="uid://cxrn32w88i001" path="res://scenes/arena.tscn" id="1_jyhfs"]
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main_script"]
 [ext_resource type="PackedScene" uid="uid://c84x5qvev1p1" path="res://scenes/player.tscn" id="3_tefeu"]
 [ext_resource type="PackedScene" uid="uid://dfxajbfamv4yr" path="res://scenes/golem_earth.tscn" id="5_earth"]
 [ext_resource type="PackedScene" uid="uid://bjqgmc1yho0ww" path="res://scenes/golem_ice.tscn" id="6_ice"]
@@ -27,6 +28,7 @@ tonemap_mode = 2
 glow_enabled = true
 
 [node name="Main" type="Node3D" unique_id=1451059590]
+script = ExtResource("1_main_script")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1214174078]
 environment = SubResource("Environment_choun")

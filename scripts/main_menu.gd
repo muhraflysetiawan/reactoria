@@ -3,7 +3,7 @@ extends Control
 ## and scene transitions for Campaign, Creative, Setting, and Credits.
 
 # Scene paths — update these when the target scenes are created.
-const CAMPAIGN_SCENE := "res://scenes/combine_element.tscn"
+const CAMPAIGN_SCENE := "res://scenes/campaign_map.tscn"
 const CREATIVE_SCENE := "" # TODO: create creative mode scene
 
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")

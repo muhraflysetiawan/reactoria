@@ -37,6 +37,25 @@ corner_radius_top_right = 10
 corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
 
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hp_bg"]
+bg_color = Color(0.12, 0.12, 0.16, 0.95)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.35, 0.32, 0.28, 0.8)
+corner_radius_top_left = 3
+corner_radius_top_right = 3
+corner_radius_bottom_right = 3
+corner_radius_bottom_left = 3
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_hp_fill"]
+bg_color = Color(0.4, 0.72, 0.65, 1)
+corner_radius_top_left = 2
+corner_radius_top_right = 2
+corner_radius_bottom_right = 2
+corner_radius_bottom_left = 2
+
 [node name="BattleOverlay" type="Control"]
 process_mode = 3
 layout_mode = 3
@@ -67,9 +86,119 @@ layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
 theme_override_fonts/font = ExtResource("4_med")
 theme_override_font_sizes/font_size = 14
-text = "Aqua Saber (H2O)   |   Golem: 5 / 5   |   [ESC] Jeda"
+text = "Aqua Saber (H2O)  |  Golem: 5/5  |  [ESC] Jeda"
 horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="TargetPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 5
+anchor_left = 0.5
+anchor_right = 0.5
+offset_left = -190.0
+offset_top = 66.0
+offset_right = 190.0
+offset_bottom = 122.0
+grow_horizontal = 2
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_hud_chip")
+
+[node name="TargetVBox" type="VBoxContainer" parent="TargetPanel"]
+layout_mode = 2
+theme_override_constants/separation = 5
+
+[node name="TargetHeader" type="HBoxContainer" parent="TargetPanel/TargetVBox"]
+layout_mode = 2
+
+[node name="TargetNameLabel" type="Label" parent="TargetPanel/TargetVBox/TargetHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("3_bold")
+theme_override_font_sizes/font_size = 13
+text = "Stone Colossus"
+
+[node name="TargetStatusLabel" type="Label" parent="TargetPanel/TargetVBox/TargetHeader"]
+unique_name_in_owner = true
+visible = false
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.72, 0.65, 1)
+theme_override_fonts/font = ExtResource("3_bold")
+theme_override_font_sizes/font_size = 12
+text = "[KOROSI 4s]"
+
+[node name="TargetBarWrap" type="Control" parent="TargetPanel/TargetVBox"]
+custom_minimum_size = Vector2(0, 18)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="TargetHpBar" type="ProgressBar" parent="TargetPanel/TargetVBox/TargetBarWrap"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+theme_override_styles/background = SubResource("StyleBoxFlat_hp_bg")
+theme_override_styles/fill = SubResource("StyleBoxFlat_hp_fill")
+value = 100.0
+show_percentage = false
+
+[node name="TargetHpText" type="Label" parent="TargetPanel/TargetVBox/TargetBarWrap"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme_override_colors/font_color = Color(1, 1, 1, 1)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/outline_size = 4
+theme_override_fonts/font = ExtResource("4_med")
+theme_override_font_sizes/font_size = 11
+text = "250 / 250 HP"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="CombatHintsPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 32.0
+offset_top = -86.0
+offset_right = 430.0
+offset_bottom = -22.0
+grow_vertical = 0
+mouse_filter = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_hud_chip")
+
+[node name="HintsVBox" type="VBoxContainer" parent="CombatHintsPanel"]
+layout_mode = 2
+theme_override_constants/separation = 3
+
+[node name="WeaponBadgeLabel" type="Label" parent="CombatHintsPanel/HintsVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("3_bold")
+theme_override_font_sizes/font_size = 14
+text = "H2O  Aqua Saber"
+
+[node name="CombatReadinessLabel" type="Label" parent="CombatHintsPanel/HintsVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.79, 0.75, 0.66, 1)
+theme_override_fonts/font = ExtResource("4_med")
+theme_override_font_sizes/font_size = 12
+text = "[C/Ctrl] Dodge: Siap  |  [RMB] Parry: Siap  |  [MMB/X] Kunci"
 
 [node name="ModalRoot" type="Control" parent="."]
 unique_name_in_owner = true

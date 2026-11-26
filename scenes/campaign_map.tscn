@@ -1,0 +1,365 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/campaign_map.gd" id="1_script"]
+[ext_resource type="Texture2D" path="res://assets/ui/campaign-level/background_campaign-level_worldmap.jpeg" id="2_worldmap"]
+[ext_resource type="Shader" path="res://shaders/menu_button_frame.gdshader" id="3_shader"]
+[ext_resource type="FontFile" path="res://assets/fonts/Cinzel-Bold.ttf" id="4_bold"]
+[ext_resource type="FontFile" path="res://assets/fonts/Cinzel-Medium.ttf" id="5_med"]
+
+[sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_1"]
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
+content_margin_left = 18.0
+content_margin_top = 16.0
+content_margin_right = 18.0
+content_margin_bottom = 16.0
+bg_color = Color(0.078, 0.078, 0.11, 0.93)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.55, 0.5, 0.4, 0.9)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+corner_radius_bottom_right = 10
+corner_radius_bottom_left = 10
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_topbar"]
+content_margin_left = 14.0
+content_margin_top = 8.0
+content_margin_right = 14.0
+content_margin_bottom = 8.0
+bg_color = Color(0.078, 0.078, 0.11, 0.92)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.55, 0.5, 0.4, 0.85)
+corner_radius_top_left = 8
+corner_radius_top_right = 8
+corner_radius_bottom_right = 8
+corner_radius_bottom_left = 8
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_subcard"]
+content_margin_left = 12.0
+content_margin_top = 10.0
+content_margin_right = 12.0
+content_margin_bottom = 10.0
+bg_color = Color(0.05, 0.055, 0.08, 0.92)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.4, 0.36, 0.3, 0.7)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_normal"]
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 6.0
+bg_color = Color(0.12, 0.12, 0.16, 0.94)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.55, 0.5, 0.4, 0.85)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_hover"]
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 6.0
+bg_color = Color(0.16, 0.28, 0.26, 0.96)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.4, 0.72, 0.65, 1)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
+
+[sub_resource type="ShaderMaterial" id="ShaderMat_enter"]
+shader = ExtResource("3_shader")
+shader_parameter/rect_size = Vector2(304, 50)
+shader_parameter/bg_color = Color(0.1, 0.1, 0.12, 0.88)
+shader_parameter/border_color = Color(0.55, 0.5, 0.4, 0.9)
+shader_parameter/accent_color = Color(0.4, 0.72, 0.65, 1)
+shader_parameter/border_width = 2.0
+shader_parameter/ornament_size = 6.0
+shader_parameter/hover = 0.0
+shader_parameter/highlighted = 1.0
+
+[node name="CampaignMap" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_script")
+
+[node name="MapBackground" type="TextureRect" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_worldmap")
+expand_mode = 1
+stretch_mode = 6
+
+[node name="EdgeScrim" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+color = Color(0.03, 0.03, 0.05, 0.14)
+
+[node name="PinsLayer" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="TopBar" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 24.0
+offset_top = 18.0
+offset_right = -24.0
+offset_bottom = 70.0
+grow_horizontal = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_topbar")
+
+[node name="TopHBox" type="HBoxContainer" parent="TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="BackBtn" type="Button" parent="TopBar/TopHBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(120, 34)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_btn_hover")
+text = "Kembali"
+
+[node name="ScreenTitle" type="Label" parent="TopBar/TopHBox"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 19
+text = "PETA CAMPAIGN REACTORIA"
+vertical_alignment = 1
+
+[node name="ProgressLabel" type="Label" parent="TopBar/TopHBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.72, 0.65, 1)
+theme_override_fonts/font = ExtResource("5_med")
+theme_override_font_sizes/font_size = 14
+text = "Stage Takluk: 0/6  |  Unsur: 4/8"
+vertical_alignment = 1
+
+[node name="ResetBtn" type="Button" parent="TopBar/TopHBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(132, 34)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("5_med")
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_btn_hover")
+text = "Reset Progres"
+
+[node name="BriefingPanel" type="PanelContainer" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 9
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = 86.0
+offset_right = 368.0
+offset_bottom = -24.0
+grow_vertical = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
+
+[node name="BriefVBox" type="VBoxContainer" parent="BriefingPanel"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="HeaderRow" type="HBoxContainer" parent="BriefingPanel/BriefVBox"]
+layout_mode = 2
+
+[node name="StageKickerLabel" type="Label" parent="BriefingPanel/BriefVBox/HeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.4, 0.72, 0.65, 1)
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 13
+text = "STAGE 1 / 6"
+
+[node name="StageStatusLabel" type="Label" parent="BriefingPanel/BriefVBox/HeaderRow"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 13
+text = "TERBUKA"
+
+[node name="StageTitleLabel" type="Label" parent="BriefingPanel/BriefVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 22
+text = "Gerbang Lembah"
+autowrap_mode = 2
+
+[node name="StageLocationLabel" type="Label" parent="BriefingPanel/BriefVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.72, 0.68, 1)
+theme_override_fonts/font = ExtResource("5_med")
+theme_override_font_sizes/font_size = 13
+text = "Lokasi: Jembatan Lembah Awal"
+autowrap_mode = 2
+
+[node name="StageEnemiesLabel" type="Label" parent="BriefingPanel/BriefVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("5_med")
+theme_override_font_sizes/font_size = 14
+text = "Lawan: 1x Golem Tanah"
+autowrap_mode = 2
+
+[node name="HintCard" type="PanelContainer" parent="BriefingPanel/BriefVBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_subcard")
+
+[node name="HintVBox" type="VBoxContainer" parent="BriefingPanel/BriefVBox/HintCard"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="HintHeader" type="Label" parent="BriefingPanel/BriefVBox/HintCard/HintVBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.72, 0.65, 1)
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 12
+text = "CATATAN KIMIA"
+
+[node name="StageHintLabel" type="Label" parent="BriefingPanel/BriefVBox/HintCard/HintVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.92, 0.89, 0.83, 1)
+theme_override_fonts/font = ExtResource("5_med")
+theme_override_font_sizes/font_size = 13
+text = "Gunakan kombo serta Parry."
+autowrap_mode = 2
+
+[node name="RewardCard" type="PanelContainer" parent="BriefingPanel/BriefVBox"]
+layout_mode = 2
+theme_override_styles/panel = SubResource("StyleBoxFlat_subcard")
+
+[node name="RewardVBox" type="VBoxContainer" parent="BriefingPanel/BriefVBox/RewardCard"]
+layout_mode = 2
+theme_override_constants/separation = 4
+
+[node name="StageRewardLabel" type="Label" parent="BriefingPanel/BriefVBox/RewardCard/RewardVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("5_med")
+theme_override_font_sizes/font_size = 13
+text = "Hadiah: Unsur Na"
+autowrap_mode = 2
+
+[node name="StageBestTimeLabel" type="Label" parent="BriefingPanel/BriefVBox/RewardCard/RewardVBox"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.75, 0.72, 0.68, 1)
+theme_override_fonts/font = ExtResource("5_med")
+theme_override_font_sizes/font_size = 13
+text = "Waktu Terbaik: --:--"
+
+[node name="NavHintLabel" type="Label" parent="BriefingPanel/BriefVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_colors/font_color = Color(0.71, 0.68, 0.64, 1)
+theme_override_fonts/font = ExtResource("5_med")
+theme_override_font_sizes/font_size = 12
+text = "Pilih pin di peta (atau Panah Kiri/Kanan) lalu masuk ke peracikan senjata."
+vertical_alignment = 2
+autowrap_mode = 2
+
+[node name="EnterSlot" type="Control" parent="BriefingPanel/BriefVBox"]
+custom_minimum_size = Vector2(304, 50)
+layout_mode = 2
+
+[node name="EnterFrame" type="ColorRect" parent="BriefingPanel/BriefVBox/EnterSlot"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+material = SubResource("ShaderMat_enter")
+
+[node name="EnterButton" type="Button" parent="BriefingPanel/BriefVBox/EnterSlot"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_focus_color = Color(1, 1, 1, 1)
+theme_override_colors/font_disabled_color = Color(0.71, 0.68, 0.64, 1)
+theme_override_fonts/font = ExtResource("4_bold")
+theme_override_font_sizes/font_size = 17
+theme_override_styles/normal = SubResource("StyleBoxEmpty_1")
+theme_override_styles/pressed = SubResource("StyleBoxEmpty_1")
+theme_override_styles/hover = SubResource("StyleBoxEmpty_1")
+theme_override_styles/disabled = SubResource("StyleBoxEmpty_1")
+theme_override_styles/focus = SubResource("StyleBoxEmpty_1")
+text = "Racik Senjata"
+

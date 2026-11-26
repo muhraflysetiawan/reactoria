@@ -4,6 +4,9 @@ class_name PlayerController
 signal health_changed(current_hp: float, max_hp: float)
 signal damaged(amount: float)
 signal died
+signal parry_succeeded
+signal dodge_used(cooldown: float)
+signal target_lock_changed(target: Node3D)
 signal weapon_equipped_changed(weapon_data: Dictionary, is_gun: bool)
 signal gun_ammo_changed(current_ammo: int, max_ammo: int)
 signal gun_reload_state_changed(reloading: bool, duration: float)
@@ -40,6 +43,11 @@ signal gun_reload_state_changed(reloading: bool, duration: float)
 @export var base_attack_power: float = 45.0
 @export var attack_reach: float = 2
 @export var enable_debug_keys: bool = false
+
+@export_group("Dodge")
+@export var dodge_speed: float = 14.5
+@export var dodge_duration: float = 0.28
+@export var dodge_cooldown: float = 0.9
 
 @export_group("Sword Grip Offset")
 ## Geser posisi pedang di tangan (X: Kiri/Kanan, Y: Dari pergelangan ke telapak, Z: Maju/Mundur)
@@ -173,6 +181,7 @@ var is_gun_equipped: bool = false
 var gun_ammo: int = 10
 const GUN_MAX_AMMO: int = 10
 var is_reloading: bool = false
+var _ammo_by_weapon: Dictionary = {}
 
 var gravity: float = 15.0
 var spawn_position: Vector3 = Vector3(0, 0.4, -5.0)
@@ -206,6 +215,18 @@ var is_parrying: bool = false
 var parry_timer: float = 0.0
 const PARRY_WINDOW: float = 0.4 # detik jendela parry aktif
 const PARRY_COOLDOWN: float = 1.2 # cooldown setelah parry
+
+# Dodge & Lock-On
+var is_dodging: bool = false
+var dodge_timer: float = 0.0
+var dodge_cooldown_timer: float = 0.0
+var _dodge_dir: Vector3 = Vector3.ZERO
+var locked_target: Node3D = null
+var _hit_stop_active: bool = false
+
+const SFX_DODGE := preload("res://assets/audio/sword_swing1.wav")
+const SFX_PARRY := preload("res://assets/audio/sword_hit.wav")
+const SFX_LOCK_ON := preload("res://assets/audio/ui/select-button1.mp3")
 
 # Footstep & Bow Audio
 var footstep_player: AudioStreamPlayer3D = null
@@ -350,8 +371,10 @@ func _setup_sword_weapon() -> void:
 		current_weapon_type = "bow"
 	is_bow_equipped = current_weapon_type == "bow"
 	is_gun_equipped = current_weapon_type == "gun"
-	gun_ammo = GUN_MAX_AMMO
+	gun_ammo = int(_ammo_by_weapon.get(weapon_data.get("id", ""), GUN_MAX_AMMO))
 	is_reloading = false
+	if visuals:
+		visuals.rotation.y = 0.0
 	_update_crosshair_visibility()
 	weapon_equipped_changed.emit(weapon_data, is_gun_equipped)
 	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
@@ -444,6 +467,16 @@ func _input(event: InputEvent) -> void:
 			perform_parry()
 	elif event.is_action_pressed("reload") and is_gun_equipped:
 		perform_gun_reload()
+	elif event.is_action_pressed("dodge"):
+		perform_dodge()
+	elif event.is_action_pressed("lock_on"):
+		_toggle_lock_on()
+	elif event.is_action_pressed("swap_weapon"):
+		_try_swap_weapon(-1)
+	elif event.is_action_pressed("slot_1"):
+		_try_swap_weapon(0)
+	elif event.is_action_pressed("slot_2"):
+		_try_swap_weapon(1)
 
 	if enable_debug_keys and event is InputEventKey and event.pressed:
 		if event.keycode == KEY_K:
@@ -456,15 +489,38 @@ func _input(event: InputEvent) -> void:
 			var cycle := ["h2o_sword", "mgo_hammer", "c3h8_hammer", "naoh_spear", "cif3_spear", "hcl_gun", "koh_bow", "c10h8_sword"]
 			var cur_idx := cycle.find(GameData.selected_weapon_id)
 			GameData.selected_weapon_id = cycle[(cur_idx + 1) % cycle.size()]
-			combo_index = 1
-			is_attacking = false
-			is_reloading = false
-			is_aiming = false
-			_cancel_pending_hit()
-			if sword_attachment and is_instance_valid(sword_attachment):
-				sword_attachment.queue_free()
-			_setup_sword_weapon()
+			_equip_current_weapon_clean()
 			print("[Player] Debug switch weapon: ", GameData.selected_weapon_id)
+
+func _try_swap_weapon(target_slot: int = -1) -> void:
+	if is_attacking or is_parrying or is_dead or get_tree().paused:
+		return
+	var prev_data: Dictionary = GameData.get_weapon_data()
+	var changed: bool = GameData.swap_active_slot() if target_slot < 0 else GameData.switch_slot(target_slot)
+	if not changed:
+		return
+	if is_gun_equipped:
+		_ammo_by_weapon[prev_data.get("id", "")] = gun_ammo
+	_equip_current_weapon_clean()
+
+func _equip_current_weapon_clean() -> void:
+	if bow_draw_player and is_instance_valid(bow_draw_player):
+		bow_draw_player.stop()
+		bow_draw_player.queue_free()
+		bow_draw_player = null
+	combo_index = 1
+	is_attacking = false
+	is_reloading = false
+	is_aiming = false
+	_cancel_pending_hit()
+	if sword_attachment and is_instance_valid(sword_attachment):
+		if sword_attachment.get_parent():
+			sword_attachment.get_parent().remove_child(sword_attachment)
+		sword_attachment.queue_free()
+		sword_attachment = null
+	sword = null
+	sword_holder = null
+	_setup_sword_weapon()
 
 func _cancel_pending_hit() -> void:
 	_pending_hit_timer = 0.0
@@ -472,12 +528,26 @@ func _cancel_pending_hit() -> void:
 
 func _physics_process(delta: float) -> void:
 	is_aiming = is_bow_equipped and not is_dead and mouse_captured and Input.is_action_pressed("secondary_action")
+	if crosshair and "is_aiming" in crosshair:
+		crosshair.is_aiming = is_aiming
 	if camera:
 		var target_fov: float = bow_ads_fov if is_aiming else _base_fov
 		camera.fov = lerp(camera.fov, target_fov, 12.0 * delta)
 	if spring_arm:
 		var target_zoom: float = minf(_base_zoom, bow_ads_zoom) if is_aiming else _base_zoom
 		spring_arm.spring_length = lerp(spring_arm.spring_length, target_zoom, 12.0 * delta)
+
+	# Track locked target cleanly
+	if locked_target != null:
+		if not is_instance_valid(locked_target) or not locked_target.is_in_group("enemies") or is_dead or global_position.distance_to(locked_target.global_position) > 26.0:
+			locked_target = null
+			target_lock_changed.emit(null)
+		elif mouse_captured:
+			var to_tgt: Vector3 = locked_target.global_position - global_position
+			to_tgt.y = 0.0
+			if to_tgt.length_squared() > 0.04:
+				var desired_yaw: float = atan2(-to_tgt.x, -to_tgt.z)
+				rotation.y = lerp_angle(rotation.y, desired_yaw, 8.5 * delta)
 
 	# Rotate visuals toward crosshair aim when aiming Bow or firing Bow/Gun
 	if (is_aiming or (is_attacking and (is_bow_equipped or is_gun_equipped))) and visuals:
@@ -494,6 +564,14 @@ func _physics_process(delta: float) -> void:
 	# Update timers
 	if attack_cooldown_timer > 0.0:
 		attack_cooldown_timer -= delta
+	if dodge_cooldown_timer > 0.0:
+		dodge_cooldown_timer = maxf(0.0, dodge_cooldown_timer - delta)
+	if is_dodging:
+		dodge_timer -= delta
+		if dodge_timer <= 0.0:
+			is_dodging = false
+			if anim_player:
+				anim_player.speed_scale = 1.0
 	
 	if combo_reset_timer > 0.0:
 		combo_reset_timer -= delta
@@ -545,7 +623,7 @@ func _physics_process(delta: float) -> void:
 		return
 	
 	var jump_pressed: bool = Input.is_action_just_pressed("jump")
-	if jump_pressed and is_on_floor() and not is_attacking and not is_parrying:
+	if jump_pressed and is_on_floor() and not is_attacking and not is_parrying and not is_dodging:
 		velocity.y = jump_velocity
 
 	var is_sprinting: bool = Input.is_action_pressed("sprint")
@@ -554,7 +632,10 @@ func _physics_process(delta: float) -> void:
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 	var move_direction: Vector3 = (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 
-	if move_direction != Vector3.ZERO:
+	if is_dodging:
+		velocity.x = lerp(velocity.x, _dodge_dir.x * dodge_speed * 0.72, 6.0 * delta)
+		velocity.z = lerp(velocity.z, _dodge_dir.z * dodge_speed * 0.72, 6.0 * delta)
+	elif move_direction != Vector3.ZERO:
 		if not is_attacking and not is_parrying:
 			velocity.x = lerp(velocity.x, move_direction.x * current_speed, acceleration * delta)
 			velocity.z = lerp(velocity.z, move_direction.z * current_speed, acceleration * delta)
@@ -586,8 +667,8 @@ func _update_animation(_delta: float, is_moving: bool, is_sprinting: bool) -> vo
 	if not anim_player:
 		return
 
-	# Jangan override jika sedang mati, menyerang, reload, parry, atau terkena hit
-	if is_dead or is_attacking or is_reloading or is_parrying or is_hit:
+	# Jangan override jika sedang mati, menyerang, reload, parry, dodge, atau terkena hit
+	if is_dead or is_attacking or is_reloading or is_parrying or is_dodging or is_hit:
 		return
 
 	var loco: Dictionary = WEAPON_LOCOMOTION.get(current_weapon_type, {})
@@ -853,7 +934,7 @@ func _fire_arrow(dmg: float, combo_step: int, weapon_data: Dictionary) -> void:
 
 	var knockback = 7.0 if combo_step < 3 else 12.0
 	if arrow.has_method("setup"):
-		arrow.setup(spawn_pos, shoot_dir, dmg, knockback, arrow_col, sfx_fly, sfx_hit)
+		arrow.setup(spawn_pos, shoot_dir, dmg, knockback, arrow_col, sfx_fly, sfx_hit, weapon_data)
 
 	shake_intensity = 0.05 if combo_step < 3 else 0.1
 	# print("[Player] Panah Combo %d ditembakkan! Damage: %d" % [combo_step, int(dmg)])
@@ -980,7 +1061,7 @@ func _fire_acid_projectile(dmg: float, is_charged: bool, weapon_data: Dictionary
 
 	var knockback = 13.5 if is_charged else 6.5
 	if proj.has_method("setup"):
-		proj.setup(spawn_pos, shoot_dir, dmg, knockback, proj_col, null, sfx_hit)
+		proj.setup(spawn_pos, shoot_dir, dmg, knockback, proj_col, null, sfx_hit, weapon_data)
 	if is_charged:
 		proj.scale = Vector3(1.6, 1.6, 1.6)
 
@@ -1118,9 +1199,10 @@ func _parry_counter() -> void:
 			if enemy.has_method("_set_state"):
 				enemy._set_state(enemy.State.HIT)
 			# Bonus damage dari parry counter
+			var weapon_data: Dictionary = GameData.get_weapon_data()
 			if enemy.has_method("take_damage"):
-				enemy.take_damage(base_attack_power * 0.5)
-			_spawn_hit_spark(enemy.global_position + Vector3(0, 1.2, 0))
+				enemy.take_damage(base_attack_power * 0.5, weapon_data)
+			_spawn_hit_spark(enemy.global_position + Vector3(0, 1.2, 0), weapon_data.get("trail_color", Color(0.2, 0.85, 1.0)))
 			print("[Player] Parry counter! Musuh terstagger!")
 
 func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool = false, kb_power: float = 6.0, hit_shake: float = 0.08) -> void:
@@ -1130,6 +1212,9 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool 
 	var enemies = get_tree().get_nodes_in_group("enemies")
 	var hit_count = 0
 	var player_forward = - global_transform.basis.z
+	var weapon_data: Dictionary = GameData.get_weapon_data()
+	var spark_col: Color = weapon_data.get("trail_color", Color(0.2, 0.85, 1.0))
+	var last_hit_pos: Vector3 = Vector3.ZERO
 	
 	for enemy in enemies:
 		if not is_instance_valid(enemy) or not enemy.has_method("take_damage"):
@@ -1151,8 +1236,9 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool 
 					can_hit = true
 			
 			if can_hit:
-				enemy.take_damage(dmg)
+				enemy.take_damage(dmg, weapon_data)
 				hit_count += 1
+				last_hit_pos = enemy.global_position + Vector3(0, 1.2, 0)
 				
 				# Berikan efek knockback
 				var push_dir = to_enemy.normalized()
@@ -1161,15 +1247,19 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool 
 					enemy.velocity += push_dir * kb_power
 					
 				# Partikel kilat / percikan hantaman pada musuh
-				_spawn_hit_spark(enemy.global_position + Vector3(0, 1.2, 0))
+				_spawn_hit_spark(last_hit_pos, spark_col)
 
 	if hit_count > 0:
 		shake_intensity = hit_shake
+		if sword and sword.has_method("play_hit_effect"):
+			sword.play_hit_effect(last_hit_pos)
+		if combo_step >= 3:
+			trigger_hit_stop(0.045, 0.18)
 		print("[Player] Combo %d Berhasil! Menghantam %d musuh dengan %d damage!" % [combo_step, hit_count, int(dmg)])
 	else:
 		print("[Player] Ayunan Combo %d!" % combo_step)
 
-func _spawn_hit_spark(pos: Vector3) -> void:
+func _spawn_hit_spark(pos: Vector3, col: Color = Color(0.2, 0.85, 1.0)) -> void:
 	var parent_node = get_parent()
 	if not parent_node:
 		return
@@ -1189,9 +1279,9 @@ func _spawn_hit_spark(pos: Vector3) -> void:
 	
 	var mat = StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = Color(0.4, 0.9, 1.0)
+	mat.albedo_color = col
 	mat.emission_enabled = true
-	mat.emission = Color(0.2, 0.85, 1.0)
+	mat.emission = col
 	mat.emission_energy_multiplier = 3.0
 	
 	var sphere = SphereMesh.new()
@@ -1215,7 +1305,15 @@ func respawn() -> void:
 	is_attacking = false
 	is_reloading = false
 	is_aiming = false
+	is_dodging = false
+	dodge_timer = 0.0
+	dodge_cooldown_timer = 0.0
+	locked_target = null
+	target_lock_changed.emit(null)
+	Engine.time_scale = 1.0
+	_hit_stop_active = false
 	_cancel_pending_hit()
+	_ammo_by_weapon.clear()
 	gun_ammo = GUN_MAX_AMMO
 	is_parrying = false
 	is_hit = false
@@ -1237,15 +1335,20 @@ func heal(amount: float) -> void:
 	# _update_hud_hp()
 
 func take_damage(amount: float) -> void:
-	if is_dead:
+	if is_dead or is_dodging:
+		if is_dodging:
+			_spawn_hit_spark(global_position + Vector3(0, 0.8, 0), Color(0.85, 0.95, 1.0))
 		return
 
 	# Parry berhasil — blok damage, stagger musuh terdekat
 	if is_parrying:
 		print("[Player] PARRY BERHASIL! Damage %d diblok!" % int(amount))
 		is_parrying = false
-		shake_intensity = 0.15
-		_spawn_hit_spark(global_position + Vector3(0, 1.2, 0))
+		shake_intensity = 0.16
+		_play_sfx_3d(SFX_PARRY, global_position + Vector3(0, 1.2, 0), 1.45)
+		trigger_hit_stop(0.055, 0.14)
+		parry_succeeded.emit()
+		_spawn_hit_spark(global_position + Vector3(0, 1.2, 0), Color(0.4, 0.95, 0.85))
 		_parry_counter()
 		return
 
@@ -1300,7 +1403,84 @@ func _play_hit_reaction(amount: float) -> void:
 		anim_player.play(hit_anim, 0.06)
 
 func _on_death_anim_finished(_anim_name: String) -> void:
+	Engine.time_scale = 1.0
+	_hit_stop_active = false
 	died.emit()
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+func perform_dodge() -> void:
+	if is_dead or is_dodging or dodge_cooldown_timer > 0.0 or is_reloading or is_parrying:
+		return
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
+	var move_dir: Vector3 = (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
+	_dodge_dir = move_dir if move_dir != Vector3.ZERO else -global_transform.basis.z
+
+	is_attacking = false
+	_cancel_pending_hit()
+	is_dodging = true
+	dodge_timer = dodge_duration
+	dodge_cooldown_timer = dodge_cooldown
+	dodge_used.emit(dodge_cooldown)
+
+	velocity.x = _dodge_dir.x * dodge_speed
+	velocity.z = _dodge_dir.z * dodge_speed
+	if visuals:
+		visuals.rotation.y = atan2(-_dodge_dir.x, -_dodge_dir.z) - rotation.y
+	if anim_player and anim_player.has_animation("MC_RUNFAST"):
+		anim_player.play("MC_RUNFAST", 0.06, 1.75)
+
+	_play_sfx_3d(SFX_DODGE, global_position, 1.45)
+	_spawn_hit_spark(global_position + Vector3(0, 0.35, 0), Color(0.85, 0.92, 1.0))
+
+func _toggle_lock_on() -> void:
+	if is_dead or get_tree().paused:
+		return
+	if locked_target != null:
+		locked_target = null
+		target_lock_changed.emit(null)
+		return
+
+	var enemies := get_tree().get_nodes_in_group("enemies")
+	var cam_fwd: Vector3 = -camera.global_transform.basis.z if camera else -global_transform.basis.z
+	cam_fwd.y = 0.0
+	cam_fwd = cam_fwd.normalized()
+
+	var best: Node3D = null
+	var best_score: float = -999.0
+	for e in enemies:
+		if not is_instance_valid(e) or not e is Node3D:
+			continue
+		var dist := global_position.distance_to(e.global_position)
+		if dist > 22.0:
+			continue
+		var dir: Vector3 = e.global_position - global_position
+		dir.y = 0.0
+		if dir.length_squared() < 0.001:
+			continue
+		var align: float = cam_fwd.dot(dir.normalized())
+		if align < 0.25:
+			continue
+		var score: float = align * 2.0 - (dist / 22.0) * 0.6
+		if score > best_score:
+			best_score = score
+			best = e
+
+	if best != null:
+		locked_target = best
+		target_lock_changed.emit(best)
+		_play_sfx_3d(SFX_LOCK_ON, global_position, 1.35)
+
+func trigger_hit_stop(duration: float = 0.045, time_scale: float = 0.18) -> void:
+	if _hit_stop_active or not is_inside_tree() or not get_tree():
+		return
+	_hit_stop_active = true
+	Engine.time_scale = time_scale
+	get_tree().create_timer(duration, true, false, true).timeout.connect(func():
+		Engine.time_scale = 1.0
+		_hit_stop_active = false
+	)
 
 func capture_mouse() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)

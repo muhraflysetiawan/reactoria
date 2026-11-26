@@ -295,7 +295,17 @@ size_flags_horizontal = 4
 alignment = 1
 
 [node name="SpacerCenter" type="Control" parent="CenterArea" unique_id=505057733]
-custom_minimum_size = Vector2(0, 14)
+custom_minimum_size = Vector2(0, 10)
+layout_mode = 2
+
+[node name="LoadoutRow" type="HBoxContainer" parent="CenterArea"]
+unique_name_in_owner = true
+layout_mode = 2
+alignment = 1
+theme_override_constants/separation = 12
+
+[node name="LoadoutSpacer" type="Control" parent="CenterArea"]
+custom_minimum_size = Vector2(0, 10)
 layout_mode = 2
 
 [node name="ButtonsRow" type="HBoxContainer" parent="CenterArea" unique_id=1905177370]
@@ -315,8 +325,28 @@ theme_override_styles/pressed = SubResource("StyleBoxFlat_reset_hover")
 theme_override_styles/hover = SubResource("StyleBoxFlat_reset_hover")
 text = "Reset"
 
+[node name="SaveSpacer" type="Control" parent="CenterArea/ButtonsRow"]
+custom_minimum_size = Vector2(8, 0)
+layout_mode = 2
+
+[node name="SaveSlotButton" type="Button" parent="CenterArea/ButtonsRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(132, 44)
+layout_mode = 2
+disabled = true
+theme_override_colors/font_color = Color(0.92, 0.88, 0.78, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_disabled_color = Color(0.45, 0.45, 0.45, 0.7)
+theme_override_fonts/font = ExtResource("3_dsajp")
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_reset")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_reset_hover")
+theme_override_styles/hover = SubResource("StyleBoxFlat_reset_hover")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_combine_disabled")
+text = "Simpan Slot"
+
 [node name="BtnSpacer" type="Control" parent="CenterArea/ButtonsRow" unique_id=1327546866]
-custom_minimum_size = Vector2(10, 0)
+custom_minimum_size = Vector2(8, 0)
 layout_mode = 2
 
 [node name="CombineButton" type="Button" parent="CenterArea/ButtonsRow" unique_id=100581534]
@@ -334,7 +364,7 @@ theme_override_styles/pressed = SubResource("StyleBoxFlat_combine_hover")
 theme_override_styles/hover = SubResource("StyleBoxFlat_combine_hover")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_combine_disabled")
 disabled = true
-text = " Racik"
+text = " Masuk Arena"
 icon = ExtResource("4_flask")
 expand_icon = true
 
