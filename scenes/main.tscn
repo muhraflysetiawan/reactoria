@@ -8,6 +8,8 @@
 [ext_resource type="PackedScene" uid="uid://sy7jfm6ecfyf" path="res://scenes/golem_lightning.tscn" id="8_lightning"]
 [ext_resource type="PackedScene" uid="uid://bci2yc1w04rl2" path="res://scenes/golem_wind.tscn" id="9_wind"]
 [ext_resource type="PackedScene" uid="uid://cx6y8v2rakbm1" path="res://scenes/health_bar_ui.tscn" id="10_health_ui"]
+[ext_resource type="PackedScene" path="res://scenes/ammo_ui.tscn" id="11_ammo_ui"]
+[ext_resource type="PackedScene" path="res://scenes/battle_overlay.tscn" id="12_battle_overlay"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_tipki"]
 sky_top_color = Color(0.32, 0.52, 0.82, 1)
@@ -62,5 +64,13 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.4, -12)
 [node name="HealthBarUI" parent="HUD" unique_id=764858543 instance=ExtResource("10_health_ui")]
 offset_left = 40.0
 offset_top = 22.0
-offset_right = 866.0
+offset_right = 1050.4167
 offset_bottom = 172.0
+
+[node name="AmmoUI" parent="HUD" unique_id=1065717215 instance=ExtResource("11_ammo_ui")]
+offset_left = -320.0
+offset_top = 22.0
+offset_right = -32.0
+offset_bottom = 118.0
+
+[node name="BattleOverlay" parent="HUD" instance=ExtResource("12_battle_overlay")]

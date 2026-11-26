@@ -220,7 +220,7 @@ theme_override_font_sizes/font_size = 14
 theme_override_styles/normal = SubResource("StyleBoxFlat_back_btn")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_back_btn_hover")
 theme_override_styles/hover = SubResource("StyleBoxFlat_back_btn_hover")
-text = " Racik Unsur"
+text = " Kembali"
 icon = ExtResource("3_arrow")
 expand_icon = true
 

@@ -1,0 +1,70 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scripts/arrow_projectile.gd" id="1_script"]
+
+[sub_resource type="SphereShape3D" id="SphereShape3D_acid"]
+radius = 0.28
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_core"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.75, 1, 0.82, 0.92)
+emission_enabled = true
+emission = Color(0.25, 1, 0.45, 1)
+emission_energy_multiplier = 3.2
+
+[sub_resource type="SphereMesh" id="SphereMesh_core"]
+material = SubResource("StandardMaterial3D_core")
+radius = 0.11
+height = 0.22
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_mist"]
+transparency = 1
+shading_mode = 0
+albedo_color = Color(0.65, 1, 0.78, 0.85)
+
+[sub_resource type="SphereMesh" id="SphereMesh_mist"]
+material = SubResource("StandardMaterial3D_mist")
+radius = 0.07
+height = 0.14
+
+[sub_resource type="Gradient" id="Gradient_mist"]
+colors = PackedColorArray(0.8, 1, 0.86, 0.9, 0.2, 0.95, 0.45, 0)
+
+[node name="AcidProjectile" type="Area3D"]
+collision_layer = 0
+collision_mask = 5
+script = ExtResource("1_script")
+speed = 54.0
+trail_color = Color(0.35, 1, 0.48, 1)
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+shape = SubResource("SphereShape3D_acid")
+
+[node name="CoreMesh" type="MeshInstance3D" parent="."]
+mesh = SubResource("SphereMesh_core")
+
+[node name="TrailParticles" type="CPUParticles3D" parent="."]
+amount = 28
+lifetime = 0.42
+mesh = SubResource("SphereMesh_mist")
+emission_shape = 1
+emission_sphere_radius = 0.09
+direction = Vector3(0, 0, 1)
+spread = 28.0
+gravity = Vector3(0, 0.4, 0)
+initial_velocity_min = 1.2
+initial_velocity_max = 3.2
+color_ramp = SubResource("Gradient_mist")
+
+[node name="GlowLight" type="OmniLight3D" parent="."]
+light_color = Color(0.35, 1, 0.5, 1)
+light_energy = 2.0
+omni_range = 3.5
+
+[node name="FlyAudio" type="AudioStreamPlayer3D" parent="."]
+max_distance = 25.0
+
+[node name="HitAudio" type="AudioStreamPlayer3D" parent="."]
+max_distance = 35.0
+

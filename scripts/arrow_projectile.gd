@@ -128,4 +128,4 @@ func _spawn_impact_particles(pos: Vector3) -> void:
 	sphere.material = mat
 	spark.mesh = sphere
 	
-	get_tree().create_timer(0.4).timeout.connect(spark.queue_free)
+	get_tree().create_timer(0.4, false).timeout.connect(spark.queue_free)

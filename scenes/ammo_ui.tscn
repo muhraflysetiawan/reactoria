@@ -1,0 +1,142 @@
+[gd_scene format=3 uid="uid://rpefthbabig7"]
+
+[ext_resource type="Script" uid="uid://pd4ig4qphwyi" path="res://scripts/ammo_ui.gd" id="1_script"]
+[ext_resource type="Texture2D" uid="uid://bhptvic36c1gc" path="res://assets/ui/gun/hcl-gun-silhouette.png" id="2_gun_sil"]
+
+[node name="AmmoUI" type="Control" unique_id=327774277]
+layout_mode = 3
+anchors_preset = 1
+anchor_left = 1.0
+anchor_right = 1.0
+offset_left = -288.0
+offset_bottom = 96.0
+grow_horizontal = 0
+mouse_filter = 2
+script = ExtResource("1_script")
+panel_bg_color = Color(0.06, 0.08, 0.11, 0.88)
+frame_border_color = Color(0, 0, 0, 1)
+
+[node name="ShakeContainer" type="Control" parent="." unique_id=798179027]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="FrameCanvas" type="Control" parent="ShakeContainer" unique_id=838072172]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_bottom = 20.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="WeaponContainer" type="Control" parent="ShakeContainer" unique_id=848594143]
+anchors_preset = 0
+offset_left = 101.0
+offset_top = 8.0
+offset_right = 260.0
+offset_bottom = 56.0
+mouse_filter = 2
+
+[node name="SilhouetteShadow" type="TextureRect" parent="ShakeContainer/WeaponContainer" unique_id=2042516533]
+modulate = Color(255, 0, 0, 0.85)
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 2.0
+offset_top = 2.0
+offset_right = 2.0
+offset_bottom = 2.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_gun_sil")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="WeaponSilhouette" type="TextureRect" parent="ShakeContainer/WeaponContainer" unique_id=1922077827]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+texture = ExtResource("2_gun_sil")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="IndicatorRow" type="Control" parent="ShakeContainer" unique_id=1667924359]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 26.0
+offset_top = 58.0
+offset_right = -16.0
+offset_bottom = -10.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="BulletSlots" type="Control" parent="ShakeContainer/IndicatorRow" unique_id=1290916726]
+anchors_preset = 0
+offset_left = -6.0
+offset_top = 24.0
+offset_right = 250.0
+offset_bottom = 46.0
+mouse_filter = 2
+
+[node name="AmmoCountRow" type="HBoxContainer" parent="ShakeContainer/IndicatorRow" unique_id=1814420911]
+layout_mode = 0
+offset_left = -8.0
+offset_top = -50.0
+offset_right = 90.0
+offset_bottom = -16.0
+mouse_filter = 2
+theme_override_constants/separation = 2
+
+[node name="CurrentAmmoLabel" type="Label" parent="ShakeContainer/IndicatorRow/AmmoCountRow" unique_id=2137096640]
+layout_mode = 2
+size_flags_vertical = 8
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 24
+text = "6"
+vertical_alignment = 1
+
+[node name="MaxAmmoLabel" type="Label" parent="ShakeContainer/IndicatorRow/AmmoCountRow" unique_id=1990530609]
+layout_mode = 2
+size_flags_vertical = 8
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 19
+text = "/6"
+vertical_alignment = 1
+
+[node name="ReloadLabel" type="Label" parent="ShakeContainer/IndicatorRow" unique_id=205606136]
+layout_mode = 0
+offset_left = -6.0
+offset_top = -19.0
+offset_right = 66.0
+offset_bottom = 9.0
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.85)
+theme_override_colors/font_outline_color = Color(0, 0, 0, 1)
+theme_override_constants/shadow_offset_x = 2
+theme_override_constants/shadow_offset_y = 2
+theme_override_constants/outline_size = 5
+theme_override_font_sizes/font_size = 19
+text = "Reload"
+vertical_alignment = 1

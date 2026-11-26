@@ -3,6 +3,10 @@ class_name PlayerController
 
 signal health_changed(current_hp: float, max_hp: float)
 signal damaged(amount: float)
+signal died
+signal weapon_equipped_changed(weapon_data: Dictionary, is_gun: bool)
+signal gun_ammo_changed(current_ammo: int, max_ammo: int)
+signal gun_reload_state_changed(reloading: bool, duration: float)
 
 ## Controller Karakter 3D untuk Battle Arena Reactoria
 ## Dilengkapi animasi Run asli, Idle, Jump, serta Sistem Pedang (Aqua Saber) & Animasi Serangan Combo 3-Hit
@@ -21,6 +25,9 @@ signal damaged(amount: float)
 @export var default_zoom: float = 4.5
 @export var min_zoom: float = 1.5
 @export var max_zoom: float = 10.0
+@export var bow_ads_fov: float = 48.0
+@export var bow_ads_zoom: float = 2.2
+@export var bow_ads_sensitivity_scale: float = 0.6
 ## Posisi offset kamera over-the-shoulder (X: Kanan/Kiri, Y: Atas/Bawah, Z: Maju/Mundur)
 @export var shoulder_offset: Vector3 = Vector3(0.55, 1.4, 0.0):
 	set(val):
@@ -32,6 +39,7 @@ signal damaged(amount: float)
 @export var max_health: float = 100.0
 @export var base_attack_power: float = 45.0
 @export var attack_reach: float = 2
+@export var enable_debug_keys: bool = false
 
 @export_group("Sword Grip Offset")
 ## Geser posisi pedang di tangan (X: Kiri/Kanan, Y: Dari pergelangan ke telapak, Z: Maju/Mundur)
@@ -41,7 +49,7 @@ signal damaged(amount: float)
 		_update_weapon_transform()
 
 ## Sudut rotasi kemiringan pedang di tangan (Pitch, Yaw, Roll)
-@export var sword_rotation: Vector3 = Vector3(0, 180, 0):
+@export var sword_rotation: Vector3 = Vector3(0, 190, 0):
 	set(val):
 		sword_rotation = val
 		_update_weapon_transform()
@@ -71,6 +79,54 @@ signal damaged(amount: float)
 		bow_scale = val
 		_update_weapon_transform()
 
+@export_group("Hammer Grip Offset")
+@export var hammer_position: Vector3 = Vector3(-1.0, 11.5, 1.0):
+	set(val):
+		hammer_position = val
+		_update_weapon_transform()
+
+@export var hammer_rotation: Vector3 = Vector3(0, 190, 0):
+	set(val):
+		hammer_rotation = val
+		_update_weapon_transform()
+
+@export var hammer_scale: Vector3 = Vector3(100.0, 100.0, 100.0):
+	set(val):
+		hammer_scale = val
+		_update_weapon_transform()
+
+@export_group("Spear Grip Offset")
+@export var spear_position: Vector3 = Vector3(-1.0, 11.5, 1.0):
+	set(val):
+		spear_position = val
+		_update_weapon_transform()
+
+@export var spear_rotation: Vector3 = Vector3(0, 190, 0):
+	set(val):
+		spear_rotation = val
+		_update_weapon_transform()
+
+@export var spear_scale: Vector3 = Vector3(100.0, 100.0, 100.0):
+	set(val):
+		spear_scale = val
+		_update_weapon_transform()
+
+@export_group("Gun Grip Offset")
+@export var gun_position: Vector3 = Vector3(-1.0, 11.5, 1.0):
+	set(val):
+		gun_position = val
+		_update_weapon_transform()
+
+@export var gun_rotation: Vector3 = Vector3(0, 190, 0):
+	set(val):
+		gun_rotation = val
+		_update_weapon_transform()
+
+@export var gun_scale: Vector3 = Vector3(100.0, 100.0, 100.0):
+	set(val):
+		gun_scale = val
+		_update_weapon_transform()
+
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var camera: Camera3D = $SpringArm3D/Camera3D
 @onready var visuals: Node3D = $Visuals
@@ -78,13 +134,45 @@ signal damaged(amount: float)
 
 const WeaponBaseScript = preload("res://scripts/weapon.gd")
 
+const MELEE_COMBOS: Dictionary = {
+	"sword": [
+		{"anim": "MC_THRUSTSLASH", "dmg": 1.0, "reach": 1.0, "lunge": 4.0, "speed": 3.0, "dur": 0.60, "hit_delay": 0.16, "cd": 0.50, "aoe360": false, "kb": 6.0, "shake": 0.08},
+		{"anim": "MC_SWORDSLASH", "dmg": 1.35, "reach": 1.0, "lunge": 5.0, "speed": 2.0, "dur": 0.38, "hit_delay": 0.14, "cd": 0.30, "aoe360": false, "kb": 6.0, "shake": 0.08},
+		{"anim": "MC_CHARGEDSLASH", "dmg": 2.1, "reach": 1.0, "lunge": 2.5, "speed": 2.0, "dur": 0.48, "hit_delay": 0.18, "cd": 0.32, "aoe360": true, "kb": 11.0, "shake": 0.15},
+		{"anim": "MC_CHARGEDUPSWORDSLASH", "dmg": 2.5, "reach": 1.0, "lunge": 3.0, "speed": 2.0, "dur": 1.10, "hit_delay": 0.32, "cd": 0.50, "aoe360": false, "kb": 11.0, "shake": 0.15},
+	],
+	"hammer": [
+		{"anim": "MC_HAMMERSWING", "dmg": 1.25, "reach": 1.25, "lunge": 3.0, "speed": 1.85, "dur": 0.56, "hit_delay": 0.20, "cd": 0.42, "aoe360": false, "kb": 9.0, "shake": 0.11},
+		{"anim": "MC_HAMMERCRUSH", "dmg": 1.60, "reach": 1.25, "lunge": 3.8, "speed": 1.80, "dur": 0.62, "hit_delay": 0.22, "cd": 0.45, "aoe360": false, "kb": 11.0, "shake": 0.14},
+		{"anim": "MC_HAMMERSPIN", "dmg": 2.15, "reach": 1.35, "lunge": 2.2, "speed": 1.90, "dur": 0.72, "hit_delay": 0.26, "cd": 0.48, "aoe360": true, "kb": 13.0, "shake": 0.18},
+		{"anim": "MC_HAMMERSLAM", "dmg": 2.75, "reach": 1.45, "lunge": 4.2, "speed": 1.75, "dur": 0.92, "hit_delay": 0.34, "cd": 0.55, "aoe360": true, "kb": 15.0, "shake": 0.22},
+	],
+	"spear": [
+		{"anim": "MC_SPEARTHRUST1", "dmg": 1.05, "reach": 1.45, "lunge": 5.0, "speed": 2.10, "dur": 0.44, "hit_delay": 0.15, "cd": 0.32, "aoe360": false, "kb": 6.5, "shake": 0.08},
+		{"anim": "MC_SPEARTHRUST2", "dmg": 1.30, "reach": 1.45, "lunge": 5.5, "speed": 2.10, "dur": 0.48, "hit_delay": 0.16, "cd": 0.34, "aoe360": false, "kb": 7.5, "shake": 0.09},
+		{"anim": "MC_SPEARSWEEP", "dmg": 1.85, "reach": 1.40, "lunge": 2.5, "speed": 2.00, "dur": 0.66, "hit_delay": 0.22, "cd": 0.38, "aoe360": true, "kb": 10.5, "shake": 0.14},
+		{"anim": "MC_SPEARPIERCE", "dmg": 2.40, "reach": 1.65, "lunge": 7.5, "speed": 1.95, "dur": 0.78, "hit_delay": 0.28, "cd": 0.45, "aoe360": false, "kb": 13.5, "shake": 0.18},
+	],
+}
+
+const WEAPON_LOCOMOTION: Dictionary = {
+	"hammer": {"idle": "MC_HAMMERIDLE", "run": "MC_HAMMERRUN"},
+	"spear": {"idle": "MC_SPEARIDLE", "run": "MC_SPEARRUN"},
+	"gun": {"idle": "MC_GUNIDLE", "run": "MC_GUNRUN"},
+}
+
 var current_health: float = 100.0
 var anim_player: AnimationPlayer = null
 var skeleton: Skeleton3D = null
 var sword: Node3D = null
 var sword_attachment: BoneAttachment3D = null
 var sword_holder: Node3D = null
+var current_weapon_type: String = "sword"
 var is_bow_equipped: bool = false
+var is_gun_equipped: bool = false
+var gun_ammo: int = 10
+const GUN_MAX_AMMO: int = 10
+var is_reloading: bool = false
 
 var gravity: float = 15.0
 var spawn_position: Vector3 = Vector3(0, 0.4, -5.0)
@@ -97,6 +185,13 @@ var is_attacking: bool = false
 var attack_timer: float = 0.0
 var combo_reset_timer: float = 0.0
 var attack_cooldown_timer: float = 0.2
+var _pending_hit_timer: float = 0.0
+var _pending_hit_data: Dictionary = {}
+
+# Bow ADS
+var is_aiming: bool = false
+var _base_zoom: float = 4.5
+var _base_fov: float = 75.0
 
 # Camera shake
 var shake_intensity: float = 0.0
@@ -134,6 +229,9 @@ func _ready() -> void:
 	
 	if spring_arm:
 		spring_arm.position = shoulder_offset
+		_base_zoom = spring_arm.spring_length
+	if camera:
+		_base_fov = camera.fov
 	
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
@@ -192,9 +290,13 @@ func _find_node_of_type(node: Node, target_type) -> Node:
 	return null
 
 func _setup_animations() -> void:
-	# NLA track animations are embedded in MC_NLATracks.glb / MC_NLATracks2.glb
-	# var lib = anim_player.get_animation_library("")
-	var anim_name_loop = ["MC_IDLE", "MC_RUN", "MC_RUNFAST"]
+	# NLA track animations are embedded in MC.glb
+	var anim_name_loop = [
+		"MC_IDLE", "MC_RUN", "MC_RUNFAST",
+		"MC_HAMMERIDLE", "MC_HAMMERRUN",
+		"MC_SPEARIDLE", "MC_SPEARRUN",
+		"MC_GUNIDLE", "MC_GUNRUN",
+	]
 	var anim_name_one_shot = [
 		"MC_SHOWBOW",
 		"MC_BACKWARDBOW",
@@ -209,7 +311,20 @@ func _setup_animations() -> void:
 		"MC_JUMP2",
 		"MC_PARRY",
 		"MC_SWORDSLASH",
-		"MC_THRUSTSLASH"
+		"MC_THRUSTSLASH",
+		"MC_HAMMERSWING",
+		"MC_HAMMERCRUSH",
+		"MC_HAMMERSPIN",
+		"MC_HAMMERSLAM",
+		"MC_SPEARTHRUST1",
+		"MC_SPEARTHRUST2",
+		"MC_SPEARSWEEP",
+		"MC_SPEARPIERCE",
+		"MC_GUNSHOOT",
+		"MC_GUNFORWARDSHOOT",
+		"MC_GUNBACKWARDSHOOT",
+		"MC_GUNCHARGEDSHOT",
+		"MC_GUNRELOAD",
 	]
 
 	for anim_name in anim_name_loop:
@@ -220,27 +335,27 @@ func _setup_animations() -> void:
 		if anim_player.has_animation(anim_name):
 			anim_player.get_animation(anim_name).loop_mode = Animation.LOOP_NONE
 
-	# for i in range(1, 4):
-	# 	var anim_id = "Attack" + str(i)
-	# 	var res_path = "res://assets/3dassets/character/anim_attack" + str(i) + ".res"
-	# 	if not lib.has_animation(anim_id) and ResourceLoader.exists(res_path):
-	# 		var atk_anim: Animation = load(res_path)
-	# 		if atk_anim:
-	# 			atk_anim.loop_mode = Animation.LOOP_NONE
-	# 			lib.add_animation(anim_id, atk_anim)
-
 	print("[Player] Animasi siap: ", anim_player.get_animation_list())
 	anim_player.play("MC_IDLE")
 
-## Memasang senjata dari GameData ke tangan yang sesuai (RightHand untuk pedang/melee, LeftHand untuk busur)
+## Memasang senjata dari GameData ke tangan yang sesuai (RightHand untuk melee/gun, LeftHand untuk busur)
 func _setup_sword_weapon() -> void:
 	if not skeleton:
 		print("[Player] Warning: Skeleton3D tidak ditemukan untuk memasang senjata!")
 		return
 
 	var weapon_data: Dictionary = GameData.get_weapon_data()
-	is_bow_equipped = weapon_data.get("type", "") == "bow" or weapon_data.get("id", "") == "koh_bow"
+	current_weapon_type = weapon_data.get("type", "sword")
+	if weapon_data.get("id", "") == "koh_bow":
+		current_weapon_type = "bow"
+	is_bow_equipped = current_weapon_type == "bow"
+	is_gun_equipped = current_weapon_type == "gun"
+	gun_ammo = GUN_MAX_AMMO
+	is_reloading = false
 	_update_crosshair_visibility()
+	weapon_equipped_changed.emit(weapon_data, is_gun_equipped)
+	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+	gun_reload_state_changed.emit(false, 0.0)
 	var target_bone = weapon_data.get("bone_attachment", "LeftHand" if is_bow_equipped else "RightHand")
 
 	var hand_idx = skeleton.find_bone(target_bone)
@@ -277,70 +392,103 @@ func _update_sword_transform() -> void:
 
 func _update_weapon_transform() -> void:
 	if sword_holder and is_instance_valid(sword_holder):
-		if is_bow_equipped:
-			sword_holder.position = bow_position
-			sword_holder.rotation_degrees = bow_rotation
-			sword_holder.scale = bow_scale
-		else:
-			sword_holder.position = sword_position
-			sword_holder.rotation_degrees = sword_rotation
-			sword_holder.scale = sword_scale
+		match current_weapon_type:
+			"bow":
+				sword_holder.position = bow_position
+				sword_holder.rotation_degrees = bow_rotation
+				sword_holder.scale = bow_scale
+			"hammer":
+				sword_holder.position = hammer_position
+				sword_holder.rotation_degrees = hammer_rotation
+				sword_holder.scale = hammer_scale
+			"spear":
+				sword_holder.position = spear_position
+				sword_holder.rotation_degrees = spear_rotation
+				sword_holder.scale = spear_scale
+			"gun":
+				sword_holder.position = gun_position
+				sword_holder.rotation_degrees = gun_rotation
+				sword_holder.scale = gun_scale
+			_:
+				sword_holder.position = sword_position
+				sword_holder.rotation_degrees = sword_rotation
+				sword_holder.scale = sword_scale
 
 func _input(event: InputEvent) -> void:
-	if is_dead:
+	if is_dead or get_tree().paused:
 		return
 	if event is InputEventMouseMotion and mouse_captured:
-		rotate_y(-event.relative.x * mouse_sensitivity)
-		spring_arm.rotate_x(-event.relative.y * mouse_sensitivity)
+		var sens: float = GameData.mouse_sensitivity * (bow_ads_sensitivity_scale if is_aiming else 1.0)
+		rotate_y(-event.relative.x * sens)
+		spring_arm.rotate_x(-event.relative.y * sens)
 		spring_arm.rotation.x = clamp(spring_arm.rotation.x, deg_to_rad(min_pitch), deg_to_rad(max_pitch))
 	
 	if event is InputEventMouseButton and event.pressed:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP:
-			spring_arm.spring_length = clamp(spring_arm.spring_length - 0.4, min_zoom, max_zoom)
+			_base_zoom = clamp(_base_zoom - 0.4, min_zoom, max_zoom)
+			if not is_aiming:
+				spring_arm.spring_length = _base_zoom
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			spring_arm.spring_length = clamp(spring_arm.spring_length + 0.4, min_zoom, max_zoom)
-		elif event.button_index == MOUSE_BUTTON_LEFT:
-			if not mouse_captured:
-				capture_mouse()
-			perform_sword_attack()
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			if not mouse_captured:
-				capture_mouse()
-			perform_parry()
+			_base_zoom = clamp(_base_zoom + 0.4, min_zoom, max_zoom)
+			if not is_aiming:
+				spring_arm.spring_length = _base_zoom
 
-	if event is InputEventKey and event.pressed:
-		if event.keycode == KEY_ESCAPE:
-			toggle_mouse_capture()
-		elif event.keycode == KEY_R:
+	if event.is_action_pressed("attack"):
+		if not mouse_captured:
+			capture_mouse()
+		perform_sword_attack()
+	elif event.is_action_pressed("secondary_action"):
+		if not mouse_captured:
+			capture_mouse()
+		if not is_bow_equipped:
+			perform_parry()
+	elif event.is_action_pressed("reload") and is_gun_equipped:
+		perform_gun_reload()
+
+	if enable_debug_keys and event is InputEventKey and event.pressed:
+		if event.keycode == KEY_K:
 			respawn()
-		elif event.keycode == KEY_F:
-			perform_sword_attack()
 		elif event.keycode == KEY_H:
 			take_damage(10.0) # Debug test damage
 		elif event.keycode == KEY_J:
 			heal(25.0) # Debug test heal
 		elif event.keycode == KEY_B:
-			if GameData.selected_weapon_id == "koh_bow":
-				GameData.selected_weapon_id = "h2o_sword"
-			else:
-				GameData.selected_weapon_id = "koh_bow"
+			var cycle := ["h2o_sword", "mgo_hammer", "c3h8_hammer", "naoh_spear", "cif3_spear", "hcl_gun", "koh_bow", "c10h8_sword"]
+			var cur_idx := cycle.find(GameData.selected_weapon_id)
+			GameData.selected_weapon_id = cycle[(cur_idx + 1) % cycle.size()]
+			combo_index = 1
+			is_attacking = false
+			is_reloading = false
+			is_aiming = false
+			_cancel_pending_hit()
 			if sword_attachment and is_instance_valid(sword_attachment):
 				sword_attachment.queue_free()
 			_setup_sword_weapon()
 			print("[Player] Debug switch weapon: ", GameData.selected_weapon_id)
 
+func _cancel_pending_hit() -> void:
+	_pending_hit_timer = 0.0
+	_pending_hit_data.clear()
+
 func _physics_process(delta: float) -> void:
-	var weapon_data: Dictionary = GameData.get_weapon_data()
-	# Inside _physics_process(delta):
-	if is_attacking and is_bow_equipped and visuals:
+	is_aiming = is_bow_equipped and not is_dead and mouse_captured and Input.is_action_pressed("secondary_action")
+	if camera:
+		var target_fov: float = bow_ads_fov if is_aiming else _base_fov
+		camera.fov = lerp(camera.fov, target_fov, 12.0 * delta)
+	if spring_arm:
+		var target_zoom: float = minf(_base_zoom, bow_ads_zoom) if is_aiming else _base_zoom
+		spring_arm.spring_length = lerp(spring_arm.spring_length, target_zoom, 12.0 * delta)
+
+	# Rotate visuals toward crosshair aim when aiming Bow or firing Bow/Gun
+	if (is_aiming or (is_attacking and (is_bow_equipped or is_gun_equipped))) and visuals:
 		var aim_dir: Vector3 = _get_aim_direction(global_position)
-		# Archery stances are often 90° or -90° sideways; adjust offset if model doesn't face target
-		var angle_offset: float = deg_to_rad(-90.0) # Change to 90.0 or -90.0 if the animation stance is sideways
+		# MC_SHOWBOW aims sideways (+X), whereas Gun animations already face forward (-Y)
+		var angle_offset: float = deg_to_rad(-90.0) if is_bow_equipped else 0.0
 		var target_rot: float = atan2(-aim_dir.x, -aim_dir.z) - rotation.y + angle_offset
 		visuals.rotation.y = lerp_angle(visuals.rotation.y, target_rot, 20.0 * delta)
 
-	# Update target bidikan crosshair saat busur aktif
-	if is_bow_equipped and crosshair and crosshair.visible and not is_dead:
+	# Update target bidikan crosshair saat busur atau gun aktif
+	if (is_bow_equipped or is_gun_equipped) and crosshair and crosshair.visible and not is_dead:
 		_update_crosshair_target()
 
 	# Update timers
@@ -351,11 +499,21 @@ func _physics_process(delta: float) -> void:
 		combo_reset_timer -= delta
 		if combo_reset_timer <= 0.0 and not is_attacking:
 			combo_index = 1
+
+	if _pending_hit_timer > 0.0:
+		_pending_hit_timer -= delta
+		if _pending_hit_timer <= 0.0 and not _pending_hit_data.is_empty():
+			var hd := _pending_hit_data
+			_pending_hit_data = {}
+			_detect_sword_hits(hd["dmg"], hd["reach"], hd["step"], hd["aoe360"], hd["kb"], hd["shake"])
 			
 	if is_attacking:
 		attack_timer -= delta
 		if attack_timer <= 0.0:
 			is_attacking = false
+			if is_reloading:
+				is_reloading = false
+				gun_reload_state_changed.emit(false, 0.0)
 
 	if is_parrying:
 		parry_timer -= delta
@@ -386,36 +544,21 @@ func _physics_process(delta: float) -> void:
 		move_and_slide()
 		return
 	
-	var jump_pressed: bool = Input.is_key_pressed(KEY_SPACE)
-	if InputMap.has_action("jump") and Input.is_action_just_pressed("jump"):
-		jump_pressed = true
-	elif InputMap.has_action("ui_accept") and Input.is_action_just_pressed("ui_accept"):
-		jump_pressed = true
-		
+	var jump_pressed: bool = Input.is_action_just_pressed("jump")
 	if jump_pressed and is_on_floor() and not is_attacking and not is_parrying:
 		velocity.y = jump_velocity
 
-	var is_sprinting: bool = Input.is_key_pressed(KEY_SHIFT) or (InputMap.has_action("sprint") and Input.is_action_pressed("sprint"))
+	var is_sprinting: bool = Input.is_action_pressed("sprint")
 	var current_speed: float = sprint_speed if is_sprinting else walk_speed
 
-	var input_dir: Vector2 = Vector2.ZERO
-	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or (InputMap.has_action("move_forward") and Input.is_action_pressed("move_forward")):
-		input_dir.y -= 1.0
-	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or (InputMap.has_action("move_backward") and Input.is_action_pressed("move_backward")):
-		input_dir.y += 1.0
-	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or (InputMap.has_action("move_left") and Input.is_action_pressed("move_left")):
-		input_dir.x -= 1.0
-	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or (InputMap.has_action("move_right") and Input.is_action_pressed("move_right")):
-		input_dir.x += 1.0
-
-	input_dir = input_dir.normalized()
+	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 	var move_direction: Vector3 = (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
 
 	if move_direction != Vector3.ZERO:
 		if not is_attacking and not is_parrying:
 			velocity.x = lerp(velocity.x, move_direction.x * current_speed, acceleration * delta)
 			velocity.z = lerp(velocity.z, move_direction.z * current_speed, acceleration * delta)
-			if visuals:
+			if visuals and not is_aiming:
 				var target_rot: float = atan2(-move_direction.x, -move_direction.z) - rotation.y
 				visuals.rotation.y = lerp_angle(visuals.rotation.y, target_rot, 15.0 * delta)
 		else:
@@ -425,7 +568,7 @@ func _physics_process(delta: float) -> void:
 	else:
 		velocity.x = lerp(velocity.x, 0.0, friction * delta)
 		velocity.z = lerp(velocity.z, 0.0, friction * delta)
-		if visuals and not is_attacking and not is_parrying and weapon_data.get("type") == "bow":
+		if visuals and not is_attacking and not is_parrying and not is_aiming and current_weapon_type in ["bow", "gun"]:
 			visuals.rotation.y = lerp_angle(visuals.rotation.y, 0.0, 15.0 * delta)
 
 	move_and_slide()
@@ -443,9 +586,11 @@ func _update_animation(_delta: float, is_moving: bool, is_sprinting: bool) -> vo
 	if not anim_player:
 		return
 
-	# Jangan override jika sedang mati, menyerang, parry, atau terkena hit
-	if is_dead or is_attacking or is_parrying or is_hit:
+	# Jangan override jika sedang mati, menyerang, reload, parry, atau terkena hit
+	if is_dead or is_attacking or is_reloading or is_parrying or is_hit:
 		return
+
+	var loco: Dictionary = WEAPON_LOCOMOTION.get(current_weapon_type, {})
 
 	if not is_on_floor():
 		# Jika sedang bergerak (lari/jalan), gunakan animasi lompat lari (MC_JUMP2)
@@ -454,16 +599,22 @@ func _update_animation(_delta: float, is_moving: bool, is_sprinting: bool) -> vo
 		if anim_player.has_animation(jump_anim) and anim_player.current_animation != jump_anim:
 			anim_player.play(jump_anim, 0.15)
 	elif is_moving:
-		# Berlari — MC_RUNFAST untuk sprint, MC_RUN untuk jala an
-		var target_anim = "MC_RUNFAST" if is_sprinting else "MC_RUN"
-		anim_player.speed_scale = 1.0
-		if anim_player.has_animation(target_anim) and anim_player.current_animation != target_anim:
-			anim_player.play(target_anim, 0.2)
+		var custom_run: String = loco.get("run", "")
+		if custom_run != "" and anim_player.has_animation(custom_run):
+			anim_player.speed_scale = 1.3 if is_sprinting else 1.0
+			if anim_player.current_animation != custom_run:
+				anim_player.play(custom_run, 0.2)
+		else:
+			var target_anim = "MC_RUNFAST" if is_sprinting else "MC_RUN"
+			anim_player.speed_scale = 1.0
+			if anim_player.has_animation(target_anim) and anim_player.current_animation != target_anim:
+				anim_player.play(target_anim, 0.2)
 	else:
-		# Berdiri santai (Idle)
+		var custom_idle: String = loco.get("idle", "MC_IDLE")
+		var idle_anim = custom_idle if anim_player.has_animation(custom_idle) else "MC_IDLE"
 		anim_player.speed_scale = 1.0
-		if anim_player.has_animation("MC_IDLE") and anim_player.current_animation != "MC_IDLE":
-			anim_player.play("MC_IDLE", 0.25)
+		if anim_player.has_animation(idle_anim) and anim_player.current_animation != idle_anim:
+			anim_player.play(idle_anim, 0.25)
 
 func _update_footsteps(delta: float, is_moving: bool, is_sprinting: bool) -> void:
 	var horizontal_speed = Vector2(velocity.x, velocity.z).length()
@@ -539,84 +690,60 @@ func _detect_surface_type() -> String:
 
 	return "grass"
 
-## Eksekusi Serangan (Pedang / Busur Panah)
+## Eksekusi Serangan (Melee: Sword / Hammer / Spear, atau Ranged: Bow / Gun)
 func perform_sword_attack() -> void:
-	if attack_cooldown_timer > 0.0 or is_dead:
+	if _pending_hit_timer > 0.0 or attack_cooldown_timer > 0.0 or is_dead or is_reloading:
 		return
-	
+
 	if is_bow_equipped:
 		perform_bow_attack()
 		return
-	
-	var current_combo = combo_index
-	# var anim_name = "Attack" + str(current_combo)
-	var anim_name = ["MC_THRUSTSLASH", "MC_SWORDSLASH", "MC_CHARGEDSLASH", "MC_CHARGEDUPSWORDSLASH"]
-	var current_damage = base_attack_power
-	var current_reach = attack_reach
-	var lunge_force = 3.5
-	var anim_speed = 1.2
-	var duration = 0.36
-	
-	match current_combo:
-		1:
-			# Combo 1: Tebasan Horisontal Cepat
-			current_damage = base_attack_power
-			# current_reach = 3.8
-			lunge_force = 4.0
-			anim_speed = 3.0
-			duration = 0.6
-			attack_cooldown_timer = 0.5
-		2:
-			# Combo 2: Tebasan Diagonal Bawah Kuat
-			current_damage = base_attack_power * 1.35 # ~60 dmg
-			# current_reach = 4.0
-			lunge_force = 5.0
-			anim_speed = 2
-			duration = 0.38
-			attack_cooldown_timer = 0.3
-		3:
-			# Combo 3: Tebasan Putar 360 Whirlwind Finisher
-			current_damage = base_attack_power * 2.1 # ~95 dmg
-			# current_reach = 4.8
-			lunge_force = 2.5
-			anim_speed = 2
-			duration = 0.48
-			attack_cooldown_timer = 0.3
-		4:
-			# Combo 4: Charged Uppercut Sword Slash
-			current_damage = base_attack_power * 2.5
-			lunge_force = 3.0
-			anim_speed = 2
-			duration = 1.1
-			attack_cooldown_timer = 0.3
+	if is_gun_equipped:
+		perform_gun_attack(false)
+		return
+
+	var combo_table: Array = MELEE_COMBOS.get(current_weapon_type, MELEE_COMBOS["sword"])
+	var current_combo: int = ((combo_index - 1) % combo_table.size()) + 1
+	var step: Dictionary = combo_table[current_combo - 1]
+
+	var current_anim: String = step["anim"]
+	var current_damage: float = base_attack_power * float(step["dmg"])
+	var current_reach: float = attack_reach * float(step["reach"])
+	var lunge_force: float = float(step["lunge"])
+	var anim_speed: float = float(step["speed"])
+	var duration: float = float(step["dur"])
+	var hit_delay: float = float(step.get("hit_delay", 0.16))
+	var is_360: bool = bool(step["aoe360"])
+	var kb_power: float = float(step["kb"])
+	var hit_shake: float = float(step["shake"])
+	attack_cooldown_timer = float(step["cd"])
 
 	is_attacking = true
 	attack_timer = duration
-	combo_reset_timer = 0.75 # Jendela waktu combo berikutnya
+	combo_reset_timer = 0.85
 
-	# Hadapkan visual karakter ke arah pandang kamera/gerakan jika menyerang
 	if visuals:
-		# var cam_forward = - global_transform.basis.z
 		visuals.rotation.y = 0.0
 
-	# Mainkan animasi serangan sesuai urutan combo
-	var current_anim = anim_name[current_combo - 1]
 	if anim_player and anim_player.has_animation(current_anim):
 		anim_player.play(current_anim, 0.08, anim_speed)
-	
-	# Mainkan efek VFX & suara ayunan pedang
+
 	if sword and sword.has_method("play_attack_effect"):
 		sword.play_attack_effect(current_combo)
 
-	# Berikan dorongan maju saat menebas (Combat Lunge)
-	var forward_dir = - global_transform.basis.z
+	var forward_dir = -global_transform.basis.z
 	velocity += forward_dir * lunge_force
 
-	# Deteksi hantaman musuh (Area & Ray Hit Detection)
-	_detect_sword_hits(current_damage, current_reach, current_combo)
-
-	# Majukan indeks combo (1 -> 2 -> 3 -> 4 -> 1)
-	combo_index = (combo_index % 4) + 1
+	_pending_hit_timer = hit_delay
+	_pending_hit_data = {
+		"dmg": current_damage,
+		"reach": current_reach,
+		"step": current_combo,
+		"aoe360": is_360,
+		"kb": kb_power,
+		"shake": hit_shake,
+	}
+	combo_index = (current_combo % combo_table.size()) + 1
 
 ## Eksekusi Serangan Busur (Bow & Arrow) dengan 3 Animasi Taktis
 func perform_bow_attack() -> void:
@@ -682,7 +809,7 @@ func perform_bow_attack() -> void:
 
 	# Jadwalkan rilis panah sesuai timing tarikan busur
 	var calculated_damage = base_attack_power * dmg_mult
-	get_tree().create_timer(release_delay).timeout.connect(
+	get_tree().create_timer(release_delay, false).timeout.connect(
 		func(): _fire_arrow(calculated_damage, 1, weapon_data)
 	)
 
@@ -731,6 +858,136 @@ func _fire_arrow(dmg: float, combo_step: int, weapon_data: Dictionary) -> void:
 	shake_intensity = 0.05 if combo_step < 3 else 0.1
 	# print("[Player] Panah Combo %d ditembakkan! Damage: %d" % [combo_step, int(dmg)])
 
+## Eksekusi Tembakan Acid Mist Musket (Gun)
+func perform_gun_attack(is_charged: bool = false) -> void:
+	if is_attacking or is_reloading or is_dead:
+		return
+	if gun_ammo <= 0:
+		perform_gun_reload()
+		return
+
+	var weapon_data: Dictionary = GameData.get_weapon_data()
+	var anim_name: String = "MC_GUNSHOOT"
+	var anim_speed: float = 1.75
+	var duration: float = 0.55
+	var release_delay: float = 0.22
+	var lunge_force: float = -1.2
+	var dmg_mult: float = 1.15
+	var cooldown: float = 0.42
+
+	if is_charged:
+		anim_name = "MC_GUNCHARGEDSHOT"
+		anim_speed = 1.6
+		duration = 0.90
+		release_delay = 0.34
+		lunge_force = -3.2
+		dmg_mult = 2.15
+		cooldown = 0.75
+	else:
+		var moving_forward := Input.is_action_pressed("move_forward")
+		var moving_backward := Input.is_action_pressed("move_backward")
+		if moving_backward:
+			anim_name = "MC_GUNBACKWARDSHOOT"
+			anim_speed = 1.65
+			duration = 0.65
+			release_delay = 0.26
+			lunge_force = -4.2
+			cooldown = 0.48
+		elif moving_forward:
+			anim_name = "MC_GUNFORWARDSHOOT"
+			anim_speed = 1.65
+			duration = 0.60
+			release_delay = 0.24
+			lunge_force = 3.2
+			cooldown = 0.45
+
+	is_attacking = true
+	attack_timer = duration
+	attack_cooldown_timer = cooldown
+	gun_ammo = max(0, gun_ammo - 1)
+	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+
+	if visuals:
+		var aim_dir: Vector3 = _get_aim_direction(global_position)
+		visuals.rotation.y = atan2(-aim_dir.x, -aim_dir.z) - rotation.y
+
+	if anim_player and anim_player.has_animation(anim_name):
+		anim_player.play(anim_name, 0.08, anim_speed)
+
+	var forward_dir = -global_transform.basis.z
+	velocity += forward_dir * lunge_force
+
+	var calculated_damage = base_attack_power * dmg_mult
+	get_tree().create_timer(release_delay, false).timeout.connect(
+		func(): _fire_acid_projectile(calculated_damage, is_charged, weapon_data)
+	)
+
+func perform_gun_reload() -> void:
+	if not is_gun_equipped or is_reloading or is_attacking or is_dead or gun_ammo >= GUN_MAX_AMMO:
+		return
+	var weapon_data: Dictionary = GameData.get_weapon_data()
+	is_reloading = true
+	is_attacking = true
+	attack_timer = 1.25
+	attack_cooldown_timer = 1.25
+	gun_reload_state_changed.emit(true, 1.15)
+
+	if anim_player and anim_player.has_animation("MC_GUNRELOAD"):
+		anim_player.play("MC_GUNRELOAD", 0.1, 1.6)
+
+	var sfx_dict: Dictionary = weapon_data.get("gun_sounds", {})
+	var reload_stream = _load_audio_stream(sfx_dict.get("reload", ""))
+	if reload_stream:
+		_play_sfx_3d(reload_stream, global_position, 1.15)
+
+	get_tree().create_timer(1.15, false).timeout.connect(func():
+		if is_inside_tree() and not is_dead and is_reloading:
+			gun_ammo = GUN_MAX_AMMO
+			is_reloading = false
+			gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+			gun_reload_state_changed.emit(false, 0.0)
+			print("[Player] Acid Mist Musket reloaded (%d/%d)" % [gun_ammo, GUN_MAX_AMMO])
+	)
+
+func _fire_acid_projectile(dmg: float, is_charged: bool, weapon_data: Dictionary) -> void:
+	if is_dead or not is_inside_tree():
+		return
+
+	var proj_path: String = weapon_data.get("projectile_scene", "res://scenes/weapons/acid_projectile.tscn")
+	var proj_res = load(proj_path)
+	if not proj_res:
+		print("[Player] Warning: Gagal load projectile dari %s!" % proj_path)
+		return
+
+	var proj = proj_res.instantiate()
+	var base_pos = global_position + Vector3(0, 1.22, 0)
+	if sword_holder and is_instance_valid(sword_holder):
+		base_pos = sword_holder.global_position
+	var shoot_dir = _get_aim_direction(base_pos)
+	var spawn_pos = base_pos + shoot_dir * 0.65
+	var proj_col: Color = weapon_data.get("trail_color", Color(0.25, 1.0, 0.35))
+	var sfx_dict: Dictionary = weapon_data.get("gun_sounds", {})
+	var shoot_key = "charged" if is_charged else "shoot"
+	var shoot_stream = _load_audio_stream(sfx_dict.get(shoot_key, ""))
+	if shoot_stream:
+		_play_sfx_3d(shoot_stream, spawn_pos, 1.25 if is_charged else 1.6)
+	var sfx_hit = _load_audio_stream(sfx_dict.get("hit", ""))
+
+	var parent_scene = get_parent()
+	if not parent_scene:
+		parent_scene = get_tree().current_scene
+	parent_scene.add_child(proj)
+
+	var knockback = 13.5 if is_charged else 6.5
+	if proj.has_method("setup"):
+		proj.setup(spawn_pos, shoot_dir, dmg, knockback, proj_col, null, sfx_hit)
+	if is_charged:
+		proj.scale = Vector3(1.6, 1.6, 1.6)
+
+	shake_intensity = 0.14 if is_charged else 0.06
+	if gun_ammo <= 0:
+		get_tree().create_timer(0.32, false).timeout.connect(perform_gun_reload)
+
 func _get_aim_direction(from_pos: Vector3) -> Vector3:
 	if not camera:
 		return -global_transform.basis.z
@@ -755,7 +1012,7 @@ func _update_crosshair_visibility() -> void:
 	if not crosshair:
 		crosshair = get_node_or_null("CrosshairLayer/Crosshair")
 	if crosshair:
-		crosshair.visible = is_bow_equipped and not is_dead
+		crosshair.visible = (is_bow_equipped or is_gun_equipped) and not is_dead
 
 func _update_crosshair_target() -> void:
 	if not camera or not crosshair:
@@ -821,6 +1078,9 @@ func _play_sfx_3d(stream: AudioStream, pos: Vector3, pitch: float = 1.0) -> Audi
 	return audio_player
 
 func perform_parry() -> void:
+	if is_gun_equipped:
+		perform_gun_attack(true)
+		return
 	if is_bow_equipped == true:
 		return
 	if is_parrying or is_attacking or attack_cooldown_timer > 0.0:
@@ -863,7 +1123,7 @@ func _parry_counter() -> void:
 			_spawn_hit_spark(enemy.global_position + Vector3(0, 1.2, 0))
 			print("[Player] Parry counter! Musuh terstagger!")
 
-func _detect_sword_hits(dmg: float, reach: float, combo_step: int) -> void:
+func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool = false, kb_power: float = 6.0, hit_shake: float = 0.08) -> void:
 	if not is_inside_tree() or not get_tree():
 		return
 		
@@ -881,11 +1141,11 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int) -> void:
 		
 		if dist <= reach:
 			var can_hit = false
-			if combo_step == 3:
-				# Kombo 3 adalah tebasan putar 360 derajat penuh, mengenai semua musuh di sekeliling
+			if is_360 or combo_step == 3:
+				# Serangan putar/slam 360 derajat penuh mengenai semua musuh di sekeliling
 				can_hit = true
 			else:
-				# Kombo 1 & 2 memerlukan musuh berada di busur depan pemain (~120 derajat)
+				# Kombo arah depan memerlukan musuh berada di busur depan pemain (~130 derajat)
 				var angle = rad_to_deg(player_forward.angle_to(to_enemy.normalized()))
 				if angle <= 65.0:
 					can_hit = true
@@ -897,16 +1157,15 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int) -> void:
 				# Berikan efek knockback
 				var push_dir = to_enemy.normalized()
 				push_dir.y = 0.25
-				var knockback_power = 6.0 if combo_step < 3 else 11.0
 				if "velocity" in enemy:
-					enemy.velocity += push_dir * knockback_power
+					enemy.velocity += push_dir * kb_power
 					
 				# Partikel kilat / percikan hantaman pada musuh
 				_spawn_hit_spark(enemy.global_position + Vector3(0, 1.2, 0))
 
 	if hit_count > 0:
-		shake_intensity = 0.08 if combo_step < 3 else 0.15
-		print("[Player] Combo %d Berhasil! Menebas %d musuh dengan %d damage!" % [combo_step, hit_count, int(dmg)])
+		shake_intensity = hit_shake
+		print("[Player] Combo %d Berhasil! Menghantam %d musuh dengan %d damage!" % [combo_step, hit_count, int(dmg)])
 	else:
 		print("[Player] Ayunan Combo %d!" % combo_step)
 
@@ -942,7 +1201,7 @@ func _spawn_hit_spark(pos: Vector3) -> void:
 	spark.mesh = sphere
 	
 	# Auto free after particles
-	get_tree().create_timer(0.4).timeout.connect(spark.queue_free)
+	get_tree().create_timer(0.4, false).timeout.connect(spark.queue_free)
 
 func respawn() -> void:
 	if bow_draw_player and is_instance_valid(bow_draw_player):
@@ -954,6 +1213,10 @@ func respawn() -> void:
 	velocity = Vector3.ZERO
 	current_health = max_health
 	is_attacking = false
+	is_reloading = false
+	is_aiming = false
+	_cancel_pending_hit()
+	gun_ammo = GUN_MAX_AMMO
 	is_parrying = false
 	is_hit = false
 	hit_timer = 0.0
@@ -961,6 +1224,8 @@ func respawn() -> void:
 	combo_index = 1
 	_update_crosshair_visibility()
 	health_changed.emit(current_health, max_health)
+	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+	gun_reload_state_changed.emit(false, 0.0)
 	_update_heartbeat_audio()
 	# _update_hud_hp()
 
@@ -993,12 +1258,16 @@ func take_damage(amount: float) -> void:
 	# _update_hud_hp()
 	if current_health <= 0.0:
 		is_dead = true
+		is_reloading = false
+		is_aiming = false
+		_cancel_pending_hit()
 		_update_crosshair_visibility()
+		gun_reload_state_changed.emit(false, 0.0)
 		if anim_player and anim_player.has_animation("MC_DEAD"):
 			anim_player.play("MC_DEAD", 0.1)
 			anim_player.animation_finished.connect(_on_death_anim_finished, CONNECT_ONE_SHOT)
 		else:
-			respawn()
+			died.emit()
 	else:
 		_play_hit_reaction(amount)
 
@@ -1024,10 +1293,14 @@ func _play_hit_reaction(amount: float) -> void:
 		# Batalkan status menyerang jika terkena stagger berat
 		if amount >= 20.0:
 			is_attacking = false
+			_cancel_pending_hit()
+			if is_reloading:
+				is_reloading = false
+				gun_reload_state_changed.emit(false, 0.0)
 		anim_player.play(hit_anim, 0.06)
 
 func _on_death_anim_finished(_anim_name: String) -> void:
-	respawn()
+	died.emit()
 
 func capture_mouse() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)

@@ -4,6 +4,22 @@ extends Node
 # ID Senjata yang dipilih dari Combine Screen
 var selected_weapon_id: String = "h2o_sword"
 
+# Pengaturan global permainan
+var master_volume: float = 1.0
+var mouse_sensitivity: float = 0.003
+
+func _ready() -> void:
+	apply_master_volume(master_volume)
+
+func apply_master_volume(val: float) -> void:
+	master_volume = clampf(val, 0.0, 1.0)
+	var bus_idx := AudioServer.get_bus_index("Master")
+	if bus_idx == -1:
+		return
+	AudioServer.set_bus_mute(bus_idx, master_volume <= 0.001)
+	if master_volume > 0.001:
+		AudioServer.set_bus_volume_db(bus_idx, linear_to_db(master_volume))
+
 # Daftar lengkap senjata, formula kimia, resep combine, dan konfigurasi efeknya:
 # - trail_color: warna efek tebasan (Slash Trail VFX)
 # - particle_color: warna efek partikel aura (Aura Glow Particles)
@@ -13,6 +29,7 @@ var selected_weapon_id: String = "h2o_sword"
 const WEAPONS: Array[Dictionary] = [
 	{
 		"id": "h2o_sword",
+		"type": "sword",
 		"name": "Aqua Saber",
 		"formula": "H₂O",
 		"elements": ["H", "O"],
@@ -60,11 +77,14 @@ const WEAPONS: Array[Dictionary] = [
 	},
 	{
 		"id": "hcl_gun",
+		"type": "gun",
 		"name": "Acid Mist Musket",
 		"formula": "HCl",
 		"elements": ["H", "Cl"],
 		"description": "Senapan kabut asam yang menyemburkan korosi beracun.",
 		"scene_path": "res://scenes/weapons/gun_hcl.tscn",
+		"projectile_scene": "res://scenes/weapons/acid_projectile.tscn",
+		"bone_attachment": "RightHand",
 		"color": Color(0.2, 1.0, 0.4),
 		"trail_color": Color(0.25, 1.0, 0.35),
 		"particle_color": Color(0.35, 1.0, 0.45),
@@ -75,9 +95,16 @@ const WEAPONS: Array[Dictionary] = [
 			"res://assets/audio/sword_swing3.wav",
 		],
 		"sound_speeds": [2.2, 1.5, 1.3, 1.4],
+		"gun_sounds": {
+			"shoot": "res://assets/audio/water_sword/charged-slash.MP3",
+			"charged": "res://assets/audio/water_sword/charged-up-sword-slash.MP3",
+			"reload": "res://assets/audio/bow/bow_loading.MP3",
+			"hit": "res://assets/audio/sword_hit.wav"
+		},
 	},
 	{
 		"id": "mgo_hammer",
+		"type": "hammer",
 		"name": "Magnesium Warhammer",
 		"formula": "MgO",
 		"elements": ["Mg", "O"],
@@ -96,6 +123,7 @@ const WEAPONS: Array[Dictionary] = [
 	},
 	{
 		"id": "naoh_spear",
+		"type": "spear",
 		"name": "Caustic Spear",
 		"formula": "NaOH",
 		"elements": ["Na", "O", "H"],
@@ -114,6 +142,7 @@ const WEAPONS: Array[Dictionary] = [
 	},
 	{
 		"id": "c10h8_sword",
+		"type": "sword",
 		"name": "Naphtha Blade",
 		"formula": "C₁₀H₈",
 		"elements": ["C", "H"],
@@ -132,6 +161,7 @@ const WEAPONS: Array[Dictionary] = [
 	},
 	{
 		"id": "c3h8_hammer",
+		"type": "hammer",
 		"name": "Combustion Warhammer",
 		"formula": "C₃H₈",
 		"elements": ["C", "H"],
@@ -150,6 +180,7 @@ const WEAPONS: Array[Dictionary] = [
 	},
 	{
 		"id": "cif3_spear",
+		"type": "spear",
 		"name": "Fluorine Spear",
 		"formula": "ClF₃",
 		"elements": ["Cl", "F"],

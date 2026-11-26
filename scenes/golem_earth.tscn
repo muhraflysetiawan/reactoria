@@ -15,6 +15,7 @@ golem_title = "Mossback Colossus [Earth]"
 element_color = Color(0.45, 0.85, 0.35, 1)
 max_health = 300.0
 attack_damage = 35.0
+special_attack_damage = 35.0
 
 [node name="CollisionShape3D" type="CollisionShape3D" parent="." unique_id=968076718]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.215, 0)

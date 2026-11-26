@@ -8,6 +8,8 @@ class_name GolemEnemy
 enum Element {EARTH, ICE, LAVA, LIGHTNING, WIND}
 enum State {IDLE, PATROL, CHASE, ATTACK, HIT, DEAD}
 
+signal died(golem: Node)
+
 const SPECIAL_ATTACK_SCENES = {
 	Element.WIND: preload("res://assets/3dassets/golem/wind/shinra_tensei.glb"),
 	Element.EARTH: preload("res://assets/3dassets/golem/earth/doton_doryuheki.glb"),
@@ -32,7 +34,7 @@ const SPECIAL_ATTACK_SCENES = {
 @export_group("Special Attack")
 @export var special_attack_scene: PackedScene = null
 @export var special_attack_cooldown: float = 7.0
-@export var special_attack_damage: float = 2.0
+@export var special_attack_damage: float = 36.0
 @export var special_attack_range: float = 4.5
 
 @export_group("Movement")
@@ -354,6 +356,7 @@ func _set_state(new_state: State) -> void:
 				anim_player.play("Hit", 0.1)
 		State.DEAD:
 			remove_from_group("enemies")
+			died.emit(self)
 			collision_layer = 0
 			collision_mask = 1
 			if anim_player:
@@ -413,7 +416,7 @@ func _spawn_death_particles() -> void:
 	p.mesh = sphere
 	var tree = get_tree()
 	if tree:
-		tree.create_timer(2.0).timeout.connect(p.queue_free)
+		tree.create_timer(2.0, false).timeout.connect(p.queue_free)
 	else:
 		p.queue_free()
 
@@ -426,7 +429,7 @@ func _spawn_death_particles() -> void:
 	light.omni_range = 8.0
 	
 	if tree:
-		var tw = tree.create_tween()
+		var tw = light.create_tween()
 		tw.tween_property(light, "global_position:y", light.global_position.y + 3.0, 1.8)
 		tw.parallel().tween_property(light, "light_energy", 0.0, 1.8)
 		tw.tween_callback(light.queue_free)
@@ -493,8 +496,7 @@ func _execute_shinra_tensei(parent_scene: Node) -> void:
 		var center_y: float = collision_shape.position.y if collision_shape else 1.2
 		effect.global_position = global_position + Vector3(0, center_y, 0)
 		effect.global_rotation = global_rotation
-		var eff_scale = 1.8 if (collision_shape and collision_shape.position.y > 1.3) else 1.8
-		effect.scale = Vector3(eff_scale, eff_scale, eff_scale)
+		effect.scale = Vector3(1.8, 1.8, 1.8)
 		
 		# Putar animasi model Shinra Tensei
 		var eff_anim: AnimationPlayer = null
@@ -511,7 +513,7 @@ func _execute_shinra_tensei(parent_scene: Node) -> void:
 		
 		var tree = get_tree()
 		if tree:
-			tree.create_timer(1.1).timeout.connect(effect.queue_free)
+			tree.create_timer(1.1, false).timeout.connect(effect.queue_free)
 		else:
 			effect.queue_free()
 
@@ -567,7 +569,7 @@ func _execute_doton_doryuheki(parent_scene: Node) -> void:
 		# Dinding bertahan selama ~2.5s lalu tenggelam mulus ke tanah
 		var tree = get_tree()
 		if tree:
-			var tw = tree.create_tween()
+			var tw = wall.create_tween()
 			tw.tween_interval(2.5)
 			tw.tween_property(wall, "position:y", wall.position.y - 2.8, 0.6)
 			tw.tween_callback(wall.queue_free)
@@ -630,7 +632,12 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 		return
 	
 	# Tunggu animasi kemunculan es selesai
-	await tree.create_timer(0.65).timeout
+	await tree.create_timer(0.65, false).timeout
+	if not is_instance_valid(self) or current_state == State.DEAD:
+		for spike in spikes:
+			if is_instance_valid(spike):
+				spike.queue_free()
+		return
 	
 	# Tentukan target bidikan ke arah tubuh player
 	var target_pos: Vector3
@@ -647,14 +654,19 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 		if aim_dir.is_zero_approx():
 			aim_dir = -back
 		var look_t = Transform3D.IDENTITY.looking_at(aim_dir, Vector3.UP)
-		var rot_tw = tree.create_tween()
+		var rot_tw = spike.create_tween()
 		rot_tw.tween_property(spike, "quaternion", look_t.basis.get_rotation_quaternion(), 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 	
 	# Tunggu proses bidik selesai
-	await tree.create_timer(0.4).timeout
+	await tree.create_timer(0.4, false).timeout
+	if not is_instance_valid(self) or current_state == State.DEAD:
+		for spike in spikes:
+			if is_instance_valid(spike):
+				spike.queue_free()
+		return
 	
 	# Phase 3: Menyerang maju bersamaan
-	var spike_dmg = special_attack_damage * 0.35 # ~17 damage per spike
+	var spike_dmg = special_attack_damage * 0.45 # ~16 damage per spike
 	for spike in spikes:
 		if not is_instance_valid(spike):
 			continue
@@ -687,7 +699,7 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 		
 		area.body_entered.connect(hit_callable)
 		
-		var fly_tw = tree.create_tween()
+		var fly_tw = spike.create_tween()
 		fly_tw.tween_property(spike, "global_position", fly_target, 1.0)
 		fly_tw.tween_callback(spike.queue_free)
 
@@ -739,18 +751,18 @@ func _execute_throw_lava_ball(parent_scene: Node) -> void:
 		ball.global_position = global_position + Vector3(0, 1.5, 0) - global_transform.basis.z * 1.0
 
 	# Keyframe 0-4 (0.167s): Tunggu tangan membuka dan menadah
-	await tree.create_timer(4.0 / 24.0).timeout
+	await tree.create_timer(4.0 / 24.0, false).timeout
 	if not is_instance_valid(self) or current_state == State.DEAD:
 		if is_instance_valid(ball): ball.queue_free()
 		if is_instance_valid(hand_attach): hand_attach.queue_free()
 		return
 
 	# Keyframe 4-10 (durasi 0.25s): Bola membesar dari scale 0 ke ukuran penuh di telapak tangan
-	var tw = tree.create_tween()
+	var tw = ball.create_tween()
 	tw.tween_property(ball, "scale", target_local_scale, 18.0 / 24.0).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 	# Keyframe 10-22 (durasi 0.50s): Bola mengikuti pergerakan tangan saat ancang-ancang lempar
-	await tree.create_timer(18.0 / 24.0).timeout
+	await tree.create_timer(18.0 / 24.0, false).timeout
 	if not is_instance_valid(self) or current_state == State.DEAD:
 		if is_instance_valid(ball): ball.queue_free()
 		if is_instance_valid(hand_attach): hand_attach.queue_free()
@@ -815,7 +827,7 @@ func _execute_throw_lava_ball(parent_scene: Node) -> void:
 
 	area.body_entered.connect(hit_callable)
 
-	var fly_tw = tree.create_tween()
+	var fly_tw = ball.create_tween()
 	fly_tw.tween_property(ball, "global_position", fly_target, 0.9)
 	fly_tw.parallel().tween_property(ball, "rotation:x", ball.rotation.x + PI * 4.0, 0.9)
 	fly_tw.tween_callback(ball.queue_free)
@@ -862,13 +874,13 @@ func _execute_thunderstruck(parent_scene: Node) -> void:
 	if cloud_light:
 		cloud_light.light_energy = 2.5
 
-	await tree.create_timer(0.37).timeout
+	await tree.create_timer(0.37, false).timeout
 	if not is_instance_valid(effect):
 		return
 
 	if impact_light:
 		impact_light.light_energy = 8.0
-		var tw = tree.create_tween()
+		var tw = effect.create_tween()
 		tw.tween_property(impact_light, "light_energy", 0.0, 0.5)
 
 	if _is_player_alive():
@@ -884,7 +896,7 @@ func _execute_thunderstruck(parent_scene: Node) -> void:
 				player.take_damage(special_attack_damage)
 			print("[Golem %s] Thunderstruck menyambar player! Damage %d" % [golem_title, int(special_attack_damage)])
 
-	tree.create_timer(1.0).timeout.connect(func():
+	tree.create_timer(1.0, false).timeout.connect(func():
 		if is_instance_valid(effect):
 			effect.queue_free()
 	)
@@ -901,7 +913,7 @@ func _execute_fallback_special(parent_scene: Node) -> void:
 			anim.play(anim.get_animation_list()[0])
 		var tree = get_tree()
 		if tree:
-			tree.create_timer(1.5).timeout.connect(eff.queue_free)
+			tree.create_timer(1.5, false).timeout.connect(eff.queue_free)
 	
 	_execute_ground_slam()
 
