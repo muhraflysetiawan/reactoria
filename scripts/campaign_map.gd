@@ -3,11 +3,7 @@ extends Control
 
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const COMBINE_SCENE := "res://scenes/combine_element.tscn"
-const BUTTON_SHADER := preload("res://shaders/menu_button_frame.gdshader")
 const FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
-const FONT_MEDIUM := preload("res://assets/fonts/Cinzel-Medium.ttf")
-const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
-const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
 
 const COL_OBSIDIAN := Color(0.078, 0.078, 0.11, 0.94)
 const COL_BRONZE := Color(0.55, 0.50, 0.40, 0.90)
@@ -39,12 +35,13 @@ var _pin_buttons: Array[Button] = []
 var _selected_stage_index: int = 0
 var _confirm_reset: bool = false
 var _reset_confirm_timer: float = 0.0
-var _hover_tweens: Dictionary = {}
 var _transitioning: bool = false
 
 
 func _ready() -> void:
-	_init_sfx()
+	var sfx := GameData.attach_ui_sfx(self)
+	_sfx_hover = sfx[0]
+	_sfx_click = sfx[1]
 	_selected_stage_index = clampi(
 		GameData.current_stage_index if GameData.is_campaign_mode() else GameData.highest_unlocked_stage,
 		0,
@@ -58,7 +55,7 @@ func _ready() -> void:
 	reset_btn.pressed.connect(_on_reset_pressed)
 	reset_btn.mouse_entered.connect(func(): _sfx_hover.play())
 	enter_button.pressed.connect(_on_enter_pressed)
-	_connect_shader_button(enter_button, enter_frame)
+	GameData.connect_shader_button(enter_button, enter_frame, _sfx_hover)
 
 	map_background.resized.connect(_layout_stage_pins)
 	_build_stage_pins()
@@ -77,15 +74,6 @@ func _process(delta: float) -> void:
 		if _reset_confirm_timer <= 0.0:
 			_confirm_reset = false
 			reset_btn.text = "Reset Progres"
-
-
-func _init_sfx() -> void:
-	_sfx_hover = AudioStreamPlayer.new()
-	_sfx_hover.stream = SFX_HOVER
-	add_child(_sfx_hover)
-	_sfx_click = AudioStreamPlayer.new()
-	_sfx_click.stream = SFX_CLICK
-	add_child(_sfx_click)
 
 
 func _build_stage_pins() -> void:
@@ -108,9 +96,8 @@ func _build_stage_pins() -> void:
 		btn.focus_entered.connect(_on_pin_selected.bind(i, false))
 		btn.mouse_entered.connect(func():
 			_sfx_hover.play()
-			if _pin_buttons[i] and is_instance_valid(_pin_buttons[i]):
-				var tw := create_tween()
-				tw.tween_property(btn, "scale", Vector2(1.06, 1.06), 0.1)
+			var tw := create_tween()
+			tw.tween_property(btn, "scale", Vector2(1.06, 1.06), 0.1)
 		)
 		btn.mouse_exited.connect(func():
 			var tw := create_tween()
@@ -153,7 +140,7 @@ func _layout_stage_pins() -> void:
 
 
 func _refresh_ui() -> void:
-	var cleared_count := GameData.get_cleared_stage_count()
+	var cleared_count := GameData.cleared_stages.size()
 	var total_stages := GameData.CAMPAIGN_STAGES.size()
 	progress_label.text = "Stage Takluk: %d/%d  |  Unsur: %d/8" % [
 		cleared_count, total_stages, GameData.unlocked_elements.size()
@@ -165,7 +152,7 @@ func _refresh_ui() -> void:
 	var stage: Dictionary = GameData.CAMPAIGN_STAGES[_selected_stage_index]
 	var unlocked := GameData.is_stage_unlocked(_selected_stage_index)
 	var cleared := GameData.is_stage_cleared(_selected_stage_index)
-	var best_t := GameData.get_stage_best_time(_selected_stage_index)
+	var best_t := float(GameData.stage_best_times.get(stage["id"], -1.0))
 
 	stage_kicker_label.text = "STAGE %d / %d" % [int(stage["stage_number"]), total_stages]
 	stage_title_label.text = stage["title"]
@@ -176,7 +163,7 @@ func _refresh_ui() -> void:
 	stage_enemies_label.text = "Lawan: %s  (%d%% HP, %d%% DMG)" % [stage["enemy_summary"], hp_pct, dmg_pct]
 	stage_hint_label.text = stage["chemistry_hint"]
 	stage_reward_label.text = "Hadiah: %s" % stage["reward_label"]
-	stage_best_time_label.text = "Waktu Terbaik: %s" % (_format_time(best_t) if best_t > 0.0 else "--:--")
+	stage_best_time_label.text = "Waktu Terbaik: %s" % (GameData.format_time(best_t) if best_t > 0.0 else "--:--")
 
 	if cleared:
 		stage_status_label.text = "TAKLUK"
@@ -266,17 +253,19 @@ func _focus_selected_pin() -> void:
 func _on_enter_pressed() -> void:
 	if _transitioning or not GameData.is_stage_unlocked(_selected_stage_index):
 		return
+	_transitioning = true
 	_sfx_click.play()
 	GameData.current_stage_index = _selected_stage_index
 	GameData.sanitize_loadout_for_unlocks()
-	_transition_to_scene(COMBINE_SCENE)
+	GameData.fade_to_scene(self, COMBINE_SCENE, 0.3)
 
 
 func _on_back_pressed() -> void:
 	if _transitioning:
 		return
+	_transitioning = true
 	_sfx_click.play()
-	_transition_to_scene(MENU_SCENE)
+	GameData.fade_to_scene(self, MENU_SCENE, 0.3)
 
 
 func _on_reset_pressed() -> void:
@@ -306,50 +295,3 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 		_on_back_pressed()
 		get_viewport().set_input_as_handled()
-
-
-func _connect_shader_button(btn: Button, frame: ColorRect) -> void:
-	btn.mouse_entered.connect(func():
-		if not btn.disabled:
-			_sfx_hover.play()
-			_animate_hover(frame, 1.0)
-	)
-	btn.mouse_exited.connect(func():
-		if not btn.has_focus():
-			_animate_hover(frame, 0.0)
-	)
-	btn.focus_entered.connect(func():
-		if not btn.disabled:
-			_animate_hover(frame, 1.0)
-	)
-	btn.focus_exited.connect(func():
-		if not btn.is_hovered():
-			_animate_hover(frame, 0.0)
-	)
-
-
-func _animate_hover(frame: ColorRect, target: float) -> void:
-	if _hover_tweens.has(frame) and _hover_tweens[frame] is Tween and _hover_tweens[frame].is_running():
-		_hover_tweens[frame].kill()
-	var mat := frame.material as ShaderMaterial
-	if mat == null:
-		return
-	var raw_hover = mat.get_shader_parameter("hover")
-	var current := float(raw_hover) if raw_hover != null else 0.0
-	var dur := 0.14 if target > 0.5 else 0.2
-	var t := create_tween()
-	t.tween_method(func(v: float): mat.set_shader_parameter("hover", v), current, target, dur)
-	_hover_tweens[frame] = t
-
-
-func _transition_to_scene(scene_path: String) -> void:
-	_transitioning = true
-	set_process_input(false)
-	var t := create_tween()
-	t.tween_property(self, "modulate:a", 0.0, 0.3).set_ease(Tween.EASE_IN)
-	t.tween_callback(func(): get_tree().change_scene_to_file(scene_path))
-
-
-func _format_time(secs: float) -> String:
-	var total := int(maxf(0.0, secs))
-	return "%02d:%02d" % [total / 60, total % 60]

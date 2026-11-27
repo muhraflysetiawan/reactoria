@@ -3,6 +3,8 @@ extends Node
 
 const SAVE_PATH := "user://campaign_save.cfg"
 const STARTER_ELEMENTS: Array[String] = ["H", "O", "Mg", "C"]
+const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
+const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
 
 # Loadout 2-slot dan ID senjata aktif dari Combine Screen
 var loadout_weapons: Array[String] = ["h2o_sword", ""]
@@ -24,8 +26,6 @@ var highest_unlocked_stage: int = 0
 var cleared_stages: Dictionary = {}
 var stage_best_times: Dictionary = {}
 var unlocked_elements: Array[String] = ["H", "O", "Mg", "C"]
-var persistence_enabled: bool = true
-var save_path: String = SAVE_PATH
 
 
 func _ready() -> void:
@@ -90,17 +90,9 @@ const WEAPONS: Array[Dictionary] = [
 		"color": Color(0.8, 0.5, 1.0),
 		"trail_color": Color(0.85, 0.45, 1.0),
 		"particle_color": Color(0.9, 0.55, 1.0),
-		# "sounds": [
-		# 	"res://assets/audio/sword_swing1.wav",
-		# 	"res://assets/audio/sword_swing2.wav",
-		# 	"res://assets/audio/sword_swing1.wav",
-		# 	"res://assets/audio/sword_swing2.wav",
-		# ],
-		"sound_speeds": [3, 1, 1.4, 1.7],
 		"bow_sounds": {
 			"draw": "res://assets/audio/bow/bow_loading.MP3",
 			"release": "res://assets/audio/bow/arrow_release.MP3",
-			"fly": "",
 			"hit": "res://assets/audio/sword_hit.wav"
 		},
 	},
@@ -121,13 +113,6 @@ const WEAPONS: Array[Dictionary] = [
 		"color": Color(0.2, 1.0, 0.4),
 		"trail_color": Color(0.25, 1.0, 0.35),
 		"particle_color": Color(0.35, 1.0, 0.45),
-		"sounds": [
-			"res://assets/audio/water_sword/thrust-slash.MP3",
-			"res://assets/audio/sword_swing2.wav",
-			"res://assets/audio/water_sword/charged-slash.MP3",
-			"res://assets/audio/sword_swing3.wav",
-		],
-		"sound_speeds": [2.2, 1.5, 1.3, 1.4],
 		"gun_sounds": {
 			"shoot": "res://assets/audio/water_sword/charged-slash.MP3",
 			"charged": "res://assets/audio/water_sword/charged-up-sword-slash.MP3",
@@ -304,15 +289,6 @@ func get_weapon_data(weapon_id: String = "") -> Dictionary:
 	var found := get_weapon_by_id(target_id)
 	return found if not found.is_empty() else WEAPONS[0]
 
-func set_slot_weapon(slot_idx: int, weapon_id: String) -> void:
-	if loadout_weapons.size() < 2:
-		loadout_weapons.assign([selected_weapon_id, ""])
-	if slot_idx < 0 or slot_idx >= loadout_weapons.size():
-		return
-	loadout_weapons[slot_idx] = weapon_id
-	if slot_idx == active_slot and not weapon_id.is_empty():
-		selected_weapon_id = weapon_id
-
 func set_loadout(slot0_id: String, slot1_id: String = "") -> void:
 	loadout_weapons.assign([slot0_id, slot1_id])
 	active_slot = 0
@@ -331,10 +307,6 @@ func switch_slot(slot_idx: int) -> bool:
 	active_slot = slot_idx
 	selected_weapon_id = loadout_weapons[active_slot]
 	return true
-
-func swap_active_slot() -> bool:
-	var other_slot := 1 if active_slot == 0 else 0
-	return switch_slot(other_slot)
 
 func evaluate_hit(weapon_data: Dictionary, golem_element: int, current_status: String) -> Dictionary:
 	var chem_class: String = weapon_data.get("chem_class", "")
@@ -488,32 +460,10 @@ func is_stage_cleared(idx: int) -> bool:
 	return bool(cleared_stages.get(CAMPAIGN_STAGES[idx]["id"], false))
 
 
-func get_cleared_stage_count() -> int:
-	var count := 0
-	for i in CAMPAIGN_STAGES.size():
-		if is_stage_cleared(i):
-			count += 1
-	return count
-
-
-func get_stage_best_time(idx: int) -> float:
-	if idx < 0 or idx >= CAMPAIGN_STAGES.size():
-		return -1.0
-	return float(stage_best_times.get(CAMPAIGN_STAGES[idx]["id"], -1.0))
-
-
 func is_element_unlocked(symbol: String) -> bool:
 	if not is_campaign_mode():
 		return true
 	return unlocked_elements.has(symbol)
-
-
-func get_element_unlock_stage_number(symbol: String) -> int:
-	for st in CAMPAIGN_STAGES:
-		var unlocks: Array = st.get("unlock_elements", [])
-		if unlocks.has(symbol):
-			return int(st.get("stage_number", 0))
-	return 0
 
 
 func is_weapon_unlocked(weapon_data: Dictionary) -> bool:
@@ -525,14 +475,6 @@ func is_weapon_unlocked(weapon_data: Dictionary) -> bool:
 		if not unlocked_elements.has(el):
 			return false
 	return true
-
-
-func get_unlocked_weapon_count() -> int:
-	var count := 0
-	for w in WEAPONS:
-		if is_weapon_unlocked(w):
-			count += 1
-	return count
 
 
 func sanitize_loadout_for_unlocks() -> void:
@@ -607,31 +549,21 @@ func reset_campaign_progress() -> void:
 	save_campaign_progress()
 
 
-func unlock_all_for_sandbox() -> void:
-	highest_unlocked_stage = CAMPAIGN_STAGES.size() - 1
-	for w in WEAPONS:
-		for el: String in w.get("elements", []):
-			if not unlocked_elements.has(el):
-				unlocked_elements.append(el)
-
-
 func save_campaign_progress() -> void:
-	if not persistence_enabled:
-		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("campaign", "highest_unlocked_stage", highest_unlocked_stage)
 	cfg.set_value("campaign", "cleared_stages", cleared_stages.duplicate())
 	cfg.set_value("campaign", "stage_best_times", stage_best_times.duplicate())
 	cfg.set_value("campaign", "unlocked_elements", unlocked_elements.duplicate())
-	cfg.save(save_path)
+	cfg.save(SAVE_PATH)
 
 
 func load_campaign_progress() -> void:
 	_reset_progress_memory()
-	if not persistence_enabled or not FileAccess.file_exists(save_path):
+	if not FileAccess.file_exists(SAVE_PATH):
 		return
 	var cfg := ConfigFile.new()
-	if cfg.load(save_path) != OK:
+	if cfg.load(SAVE_PATH) != OK:
 		return
 	highest_unlocked_stage = clampi(int(cfg.get_value("campaign", "highest_unlocked_stage", 0)), 0, CAMPAIGN_STAGES.size() - 1)
 	var loaded_cleared = cfg.get_value("campaign", "cleared_stages", {})
@@ -647,3 +579,120 @@ func load_campaign_progress() -> void:
 			if not sym.is_empty() and not unlocked_elements.has(sym):
 				unlocked_elements.append(sym)
 	sanitize_loadout_for_unlocks()
+
+
+# ---------- Helper UI & Efek Bersama ----------
+
+func attach_ui_sfx(host: Node) -> Array[AudioStreamPlayer]:
+	var hover := AudioStreamPlayer.new()
+	hover.stream = SFX_HOVER
+	host.add_child(hover)
+	var click := AudioStreamPlayer.new()
+	click.stream = SFX_CLICK
+	host.add_child(click)
+	return [hover, click]
+
+
+func connect_shader_button(btn: Button, frame: ColorRect, hover_sfx: AudioStreamPlayer = null) -> void:
+	btn.mouse_entered.connect(func():
+		if not btn.disabled:
+			if hover_sfx:
+				hover_sfx.play()
+			_animate_button_hover(frame, 1.0)
+	)
+	btn.mouse_exited.connect(func():
+		if not btn.has_focus():
+			_animate_button_hover(frame, 0.0)
+	)
+	btn.focus_entered.connect(func():
+		if not btn.disabled:
+			_animate_button_hover(frame, 1.0)
+	)
+	btn.focus_exited.connect(func():
+		if not btn.is_hovered():
+			_animate_button_hover(frame, 0.0)
+	)
+
+
+func _animate_button_hover(frame: ColorRect, target: float) -> void:
+	if not is_instance_valid(frame):
+		return
+	if frame.has_meta("_hover_tw"):
+		var prev_tw = frame.get_meta("_hover_tw")
+		if prev_tw is Tween and prev_tw.is_running():
+			prev_tw.kill()
+	var mat := frame.material as ShaderMaterial
+	if mat == null:
+		return
+	var raw_hover = mat.get_shader_parameter("hover")
+	var current := float(raw_hover) if raw_hover != null else 0.0
+	var dur := 0.14 if target > 0.5 else 0.2
+	var t := frame.create_tween()
+	t.tween_method(func(v: float): mat.set_shader_parameter("hover", v), current, target, dur)
+	frame.set_meta("_hover_tw", t)
+
+
+func fade_to_scene(screen: CanvasItem, scene_path: String, duration: float = 0.35) -> void:
+	screen.set_process_input(false)
+	var t := screen.create_tween()
+	t.tween_property(screen, "modulate:a", 0.0, duration).set_ease(Tween.EASE_IN)
+	t.tween_callback(func(): screen.get_tree().change_scene_to_file(scene_path))
+
+
+func format_time(secs: float) -> String:
+	var total := int(maxf(0.0, secs))
+	return "%02d:%02d" % [total / 60, total % 60]
+
+
+func spawn_spark_burst(parent_node: Node, pos: Vector3, col: Color, amount: int = 14, lifetime: float = 0.35, radius: float = 0.04, speed_min: float = 2.0, speed_max: float = 5.0, gravity_y: float = -4.0, spread: float = 180.0, explosiveness: float = 0.95, emission_energy: float = 3.0, free_delay: float = 0.4) -> CPUParticles3D:
+	if not parent_node:
+		return null
+	var spark := CPUParticles3D.new()
+	parent_node.add_child(spark)
+	spark.global_position = pos
+	spark.emitting = true
+	spark.one_shot = true
+	spark.explosiveness = explosiveness
+	spark.lifetime = lifetime
+	spark.amount = amount
+	spark.spread = spread
+	spark.gravity = Vector3(0, gravity_y, 0)
+	spark.initial_velocity_min = speed_min
+	spark.initial_velocity_max = speed_max
+
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	mat.emission_enabled = true
+	mat.emission = col
+	mat.emission_energy_multiplier = emission_energy
+
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	sphere.material = mat
+	spark.mesh = sphere
+
+	var tree := parent_node.get_tree()
+	if tree:
+		tree.create_timer(free_delay, false).timeout.connect(spark.queue_free)
+	else:
+		spark.queue_free()
+	return spark
+
+
+func play_sfx_3d(parent_node: Node, stream: AudioStream, pos: Vector3, pitch: float = 1.0, vol_db: float = 0.0, max_dist: float = 0.0) -> AudioStreamPlayer3D:
+	if not stream or not parent_node or not parent_node.is_inside_tree():
+		return null
+	var sfx := AudioStreamPlayer3D.new()
+	sfx.stream = stream
+	sfx.bus = "Master"
+	sfx.pitch_scale = pitch
+	sfx.volume_db = vol_db
+	if max_dist > 0.0:
+		sfx.max_distance = max_dist
+	parent_node.add_child(sfx)
+	sfx.global_position = pos
+	sfx.play()
+	sfx.finished.connect(sfx.queue_free)
+	return sfx

@@ -41,12 +41,6 @@ func _ready() -> void:
 
 
 func open() -> void:
-	volume_slider.focus_previous = close_button.get_path()
-	volume_slider.focus_next = sens_slider.get_path()
-	sens_slider.focus_previous = volume_slider.get_path()
-	sens_slider.focus_next = close_button.get_path()
-	close_button.focus_previous = sens_slider.get_path()
-	close_button.focus_next = volume_slider.get_path()
 	_sync_from_data()
 	visible = true
 	modulate.a = 0.0

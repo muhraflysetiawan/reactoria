@@ -87,7 +87,8 @@ func _ready() -> void:
 	if model_node:
 		_collect_meshes(model_node)
 	
-	_find_anim_player(self)
+	var anims := find_children("", "AnimationPlayer", true, false)
+	anim_player = anims[0] as AnimationPlayer if not anims.is_empty() else null
 	_setup_overhead_ui()
 	_apply_elemental_identity()
 	
@@ -103,15 +104,6 @@ func _ready() -> void:
 			player = p
 
 	_set_state(State.IDLE)
-
-func _find_anim_player(node: Node) -> void:
-	if node is AnimationPlayer:
-		anim_player = node
-		return
-	for c in node.get_children():
-		_find_anim_player(c)
-		if anim_player:
-			return
 
 func _apply_elemental_identity() -> void:
 	match element_type:
@@ -136,6 +128,16 @@ func _apply_elemental_identity() -> void:
 		label_title.modulate = element_color
 	_update_hp_display()
 
+func _make_billboard_label(y: float, font_sz: int, outline_sz: int) -> Label3D:
+	var lbl := Label3D.new()
+	lbl.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	lbl.position = Vector3(0, y, 0)
+	lbl.font_size = font_sz
+	lbl.outline_size = outline_sz
+	lbl.outline_modulate = Color.BLACK
+	add_child(lbl)
+	return lbl
+
 func _setup_overhead_ui() -> void:
 	var head_y: float = 2.65
 	if collision_shape and collision_shape.shape is CapsuleShape3D:
@@ -144,35 +146,14 @@ func _setup_overhead_ui() -> void:
 	elif model_node:
 		head_y = 1.65 * abs(model_node.scale.y) + 0.35
 
-	# Nama Golem Billboard di atas kepala
-	label_title = Label3D.new()
-	label_title.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label_title.position = Vector3(0, head_y + 0.25, 0)
-	label_title.font_size = 28
-	label_title.outline_size = 6
-	label_title.outline_modulate = Color.BLACK
+	label_title = _make_billboard_label(head_y + 0.25, 28, 6)
 	label_title.text = golem_title
 	label_title.modulate = element_color
-	add_child(label_title)
-	
-	# Status Kimia Billboard di atas nama golem
-	label_status = Label3D.new()
-	label_status.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label_status.position = Vector3(0, head_y + 0.56, 0)
-	label_status.font_size = 22
-	label_status.outline_size = 5
-	label_status.outline_modulate = Color.BLACK
-	label_status.visible = false
-	add_child(label_status)
 
-	# Bar HP Text
-	label_hp = Label3D.new()
-	label_hp.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	label_hp.position = Vector3(0, head_y, 0)
-	label_hp.font_size = 22
-	label_hp.outline_size = 4
-	label_hp.outline_modulate = Color.BLACK
-	add_child(label_hp)
+	label_status = _make_billboard_label(head_y + 0.56, 22, 5)
+	label_status.visible = false
+
+	label_hp = _make_billboard_label(head_y, 22, 4)
 	_update_hp_display()
 
 func _update_status_display() -> void:
@@ -433,39 +414,11 @@ func _spawn_death_particles() -> void:
 		parent_node = self
 
 	# Partikel cahaya elemen terbang ke atas
-	var p = CPUParticles3D.new()
-	parent_node.add_child(p)
-	p.global_position = global_position + Vector3(0, 0.4, 0)
-	p.emitting = true
-	p.one_shot = true
-	p.explosiveness = 0.2
-	p.lifetime = 1.8
-	p.amount = 32
-	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
-	p.emission_box_extents = Vector3(0.8, 0.3, 0.8)
-	p.direction = Vector3.UP
-	p.spread = 25.0
-	p.gravity = Vector3(0, 3.5, 0)
-	p.initial_velocity_min = 2.0
-	p.initial_velocity_max = 4.5
-	
-	var mat = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = element_color
-	mat.emission_enabled = true
-	mat.emission = element_color
-	mat.emission_energy_multiplier = 4.5
-	
-	var sphere = SphereMesh.new()
-	sphere.radius = 0.08
-	sphere.height = 0.16
-	sphere.material = mat
-	p.mesh = sphere
-	var tree = get_tree()
-	if tree:
-		tree.create_timer(2.0, false).timeout.connect(p.queue_free)
-	else:
-		p.queue_free()
+	var p := GameData.spawn_spark_burst(parent_node, global_position + Vector3(0, 0.4, 0), element_color, 32, 1.8, 0.08, 2.0, 4.5, 3.5, 25.0, 0.2, 4.5, 2.0)
+	if p:
+		p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+		p.emission_box_extents = Vector3(0.8, 0.3, 0.8)
+		p.direction = Vector3.UP
 
 	# Efek cahaya OmniLight3D mengikuti warna elemen
 	var light = OmniLight3D.new()
@@ -475,6 +428,7 @@ func _spawn_death_particles() -> void:
 	light.light_energy = 4.0
 	light.omni_range = 8.0
 	
+	var tree = get_tree()
 	if tree:
 		var tw = light.create_tween()
 		tw.tween_property(light, "global_position:y", light.global_position.y + 3.0, 1.8)
@@ -506,21 +460,38 @@ func _is_player_alive() -> bool:
 func _get_outgoing_damage(base_dmg: float) -> float:
 	return base_dmg * (0.8 if active_status == "alkali" else 1.0)
 
+func _radial_knockback(origin: Vector3, y_lift: float, force: float) -> Vector3:
+	var dir := (player.global_position - origin).normalized()
+	if dir.length_squared() < 0.001:
+		dir = -global_transform.basis.z
+	dir.y = y_lift
+	return dir.normalized() * force
+
+func _apply_player_hit(target: Node, dmg: float, impulse: Vector3) -> void:
+	if "velocity" in target:
+		target.velocity += impulse
+	if target.has_method("take_damage"):
+		target.take_damage(dmg)
+
+func _attach_hit_sphere(parent_node: Node3D, radius: float, hit_cb: Callable) -> void:
+	var area := Area3D.new()
+	area.collision_layer = 0
+	area.collision_mask = 1 | 2 # Environment & Player
+	var col := CollisionShape3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = radius
+	col.shape = sphere
+	area.add_child(col)
+	parent_node.add_child(area)
+	area.body_entered.connect(hit_cb)
+
 func _execute_ground_slam() -> void:
 	_play_golem_sfx("res://assets/audio/sword_swing3.wav", 0.55, 1.0)
 	# Efek hantam tanah: cek jarak ke player
-	if _is_player_alive():
-		var d = global_position.distance_to(player.global_position)
-		if d <= attack_range * 1.25:
-			# Player terkena hantaman golem!
-			var knock_dir = (player.global_position - global_position).normalized()
-			knock_dir.y = 0.4
-			if "velocity" in player:
-				player.velocity += knock_dir * 12.0
-			var dmg := _get_outgoing_damage(attack_damage)
-			if player.has_method("take_damage"):
-				player.take_damage(dmg)
-			print("[Golem %s] Menghantam player dengan damage %d!" % [golem_title, dmg])
+	if _is_player_alive() and global_position.distance_to(player.global_position) <= attack_range * 1.25:
+		var dmg := _get_outgoing_damage(attack_damage)
+		_apply_player_hit(player, dmg, _radial_knockback(global_position, 0.4, 12.0))
+		print("[Golem %s] Menghantam player dengan damage %d!" % [golem_title, dmg])
 
 func _execute_special_attack() -> void:
 	var parent_scene = get_parent()
@@ -538,8 +509,6 @@ func _execute_special_attack() -> void:
 			_execute_throw_lava_ball(parent_scene)
 		Element.LIGHTNING:
 			_execute_thunderstruck(parent_scene)
-		_:
-			_execute_fallback_special(parent_scene)
 
 func _execute_shinra_tensei(parent_scene: Node) -> void:
 	_play_golem_sfx("res://assets/audio/water_sword/charged-up-sword-slash.MP3", 0.6, 2.0)
@@ -571,20 +540,10 @@ func _execute_shinra_tensei(parent_scene: Node) -> void:
 			effect.queue_free()
 
 	# Efek tolak Shinra Tensei (Almighty Push) ke player
-	if _is_player_alive():
-		var dist = global_position.distance_to(player.global_position)
-		if dist <= 7.0:
-			var push_dir = (player.global_position - global_position).normalized()
-			if push_dir.length_squared() < 0.001:
-				push_dir = -global_transform.basis.z
-			push_dir.y = 0.35
-			
-			if "velocity" in player:
-				player.velocity += push_dir.normalized() * 22.0
-			var dmg := _get_outgoing_damage(special_attack_damage)
-			if player.has_method("take_damage"):
-				player.take_damage(dmg)
-			print("[Golem %s] Shinra Tensei menghempaskan player! Damage %d" % [golem_title, dmg])
+	if _is_player_alive() and global_position.distance_to(player.global_position) <= 7.0:
+		var dmg := _get_outgoing_damage(special_attack_damage)
+		_apply_player_hit(player, dmg, _radial_knockback(global_position, 0.35, 22.0))
+		print("[Golem %s] Shinra Tensei menghempaskan player! Damage %d" % [golem_title, dmg])
 
 func _execute_doton_doryuheki(parent_scene: Node) -> void:
 	_play_golem_sfx("res://assets/audio/sword_swing3.wav", 0.48, 3.0)
@@ -635,23 +594,21 @@ func _execute_doton_doryuheki(parent_scene: Node) -> void:
 	if _is_player_alive():
 		var forward_dist = 2.8 if (collision_shape and collision_shape.position.y > 1.3) else 2.2
 		var wall_spawn_pos = global_position + forward * forward_dist
-		var dist_to_wall = wall_spawn_pos.distance_to(player.global_position)
-		if dist_to_wall <= 3.6:
-			var launch_dir = (player.global_position - global_position).normalized()
-			if launch_dir.length_squared() < 0.001:
-				launch_dir = forward
-			launch_dir.y = 0.8
-			
-			if "velocity" in player:
-				player.velocity += launch_dir.normalized() * 16.0
+		if wall_spawn_pos.distance_to(player.global_position) <= 3.6:
 			var dmg := _get_outgoing_damage(special_attack_damage)
-			if player.has_method("take_damage"):
-				player.take_damage(dmg)
+			_apply_player_hit(player, dmg, _radial_knockback(global_position, 0.8, 16.0))
 			print("[Golem %s] Doton Doryuheki menghantam player dari tanah! Damage %d" % [golem_title, dmg])
+
+func _is_ice_spike_aborted(spikes: Array[Node3D]) -> bool:
+	if is_instance_valid(self) and current_state != State.DEAD:
+		return false
+	for spike in spikes:
+		if is_instance_valid(spike):
+			spike.queue_free()
+	return true
 
 func _execute_ice_spike(parent_scene: Node) -> void:
 	if not special_attack_scene:
-		_execute_fallback_special(parent_scene)
 		return
 	
 	var spike_count: int = 5
@@ -689,10 +646,7 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 	
 	# Tunggu animasi kemunculan es selesai
 	await tree.create_timer(0.65, false).timeout
-	if not is_instance_valid(self) or current_state == State.DEAD:
-		for spike in spikes:
-			if is_instance_valid(spike):
-				spike.queue_free()
+	if _is_ice_spike_aborted(spikes):
 		return
 	
 	# Tentukan target bidikan ke arah tubuh player
@@ -715,10 +669,7 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 	
 	# Tunggu proses bidik selesai
 	await tree.create_timer(0.4, false).timeout
-	if not is_instance_valid(self) or current_state == State.DEAD:
-		for spike in spikes:
-			if is_instance_valid(spike):
-				spike.queue_free()
+	if _is_ice_spike_aborted(spikes):
 		return
 	
 	# Phase 3: Menyerang maju bersamaan
@@ -731,29 +682,14 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 		var fly_dist = 28.0
 		var fly_target = spike.global_position + shoot_dir * fly_dist
 		
-		# Area3D untuk deteksi tabrakan
-		var area = Area3D.new()
-		area.collision_layer = 0
-		area.collision_mask = 1 | 2 # Environment & Player
-		var col = CollisionShape3D.new()
-		var sphere = SphereShape3D.new()
-		sphere.radius = 0.65
-		col.shape = sphere
-		area.add_child(col)
-		spike.add_child(area)
-		
-		var hit_callable = func(body: Node3D):
+		_attach_hit_sphere(spike, 0.65, func(body: Node3D):
 			if not is_instance_valid(spike):
 				return
 			if body.is_in_group("player") or body == player:
-				if body.has_method("take_damage"):
-					body.take_damage(spike_dmg)
-				if "velocity" in body:
-					body.velocity += shoot_dir * 8.0 + Vector3.UP * 2.5
+				_apply_player_hit(body, spike_dmg, shoot_dir * 8.0 + Vector3.UP * 2.5)
 				print("[Golem %s] Ice Spike mengenai player! Damage %d" % [golem_title, int(spike_dmg)])
 			spike.queue_free()
-		
-		area.body_entered.connect(hit_callable)
+		)
 		
 		var fly_tw = spike.create_tween()
 		fly_tw.tween_property(spike, "global_position", fly_target, 1.0)
@@ -762,7 +698,6 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 
 func _execute_throw_lava_ball(parent_scene: Node) -> void:
 	if not special_attack_scene:
-		_execute_fallback_special(parent_scene)
 		return
 
 	if anim_player and anim_player.has_animation("Spesial Attack") and anim_player.current_animation != "Spesial Attack":
@@ -850,24 +785,13 @@ func _execute_throw_lava_ball(parent_scene: Node) -> void:
 	var fly_dist = 28.0
 	var fly_target = ball.global_position + throw_dir * fly_dist
 
-	# Area3D untuk deteksi tabrakan
-	var area = Area3D.new()
-	area.collision_layer = 0
-	area.collision_mask = 1 | 2 # Environment & Player
-	var col = CollisionShape3D.new()
-	var sphere = SphereShape3D.new()
-	sphere.radius = 0.8
-	col.shape = sphere
-	area.add_child(col)
-	ball.add_child(area)
-
 	var lava_dmg := _get_outgoing_damage(special_attack_damage)
-	var hit_callable = func(body: Node3D):
+	_attach_hit_sphere(ball, 0.8, func(body: Node3D):
 		if not is_instance_valid(ball):
 			return
 		if body.is_in_group("player") or body == player:
+			_apply_player_hit(body, lava_dmg, throw_dir * 14.0 + Vector3.UP * 3.0)
 			if body.has_method("take_damage"):
-				body.take_damage(lava_dmg)
 				var burn_tw = body.create_tween()
 				for i in 3:
 					burn_tw.tween_interval(1.0)
@@ -878,12 +802,9 @@ func _execute_throw_lava_ball(parent_scene: Node) -> void:
 								return
 							body.take_damage(5.0)
 					)
-			if "velocity" in body:
-				body.velocity += throw_dir * 14.0 + Vector3.UP * 3.0
-			print("[Golem %s] Lava Ball mengenai player! Damage %d" % [golem_title, int(special_attack_damage)])
+			print("[Golem %s] Lava Ball mengenai player! Damage %d" % [golem_title, int(lava_dmg)])
 		ball.queue_free()
-
-	area.body_entered.connect(hit_callable)
+	)
 
 	var fly_tw = ball.create_tween()
 	fly_tw.tween_property(ball, "global_position", fly_target, 0.9)
@@ -895,7 +816,6 @@ static var _thunderstruck_anim: Animation = null
 
 func _execute_thunderstruck(parent_scene: Node) -> void:
 	if not special_attack_scene:
-		_execute_fallback_special(parent_scene)
 		return
 	
 	var tree = get_tree()
@@ -945,40 +865,15 @@ func _execute_thunderstruck(parent_scene: Node) -> void:
 		var tw = effect.create_tween()
 		tw.tween_property(impact_light, "light_energy", 0.0, 0.5)
 
-	if _is_player_alive():
-		var dist = strike_pos.distance_to(player.global_position)
-		if dist <= 4.2:
-			var knock_dir = (player.global_position - strike_pos).normalized()
-			if knock_dir.is_zero_approx():
-				knock_dir = -global_transform.basis.z
-			knock_dir.y = 0.6
-			if "velocity" in player:
-				player.velocity += knock_dir.normalized() * 16.0
-			var dmg := _get_outgoing_damage(special_attack_damage)
-			if player.has_method("take_damage"):
-				player.take_damage(dmg)
-			print("[Golem %s] Thunderstruck menyambar player! Damage %d" % [golem_title, int(dmg)])
+	if _is_player_alive() and strike_pos.distance_to(player.global_position) <= 4.2:
+		var dmg := _get_outgoing_damage(special_attack_damage)
+		_apply_player_hit(player, dmg, _radial_knockback(strike_pos, 0.6, 16.0))
+		print("[Golem %s] Thunderstruck menyambar player! Damage %d" % [golem_title, int(dmg)])
 
 	tree.create_timer(1.0, false).timeout.connect(func():
 		if is_instance_valid(effect):
 			effect.queue_free()
 	)
-	
-
-func _execute_fallback_special(parent_scene: Node) -> void:
-	if special_attack_scene:
-		var eff = special_attack_scene.instantiate()
-		parent_scene.add_child(eff)
-		eff.global_position = global_position
-		eff.global_rotation = global_rotation
-		var anim = eff.find_child("AnimationPlayer", true, false) as AnimationPlayer
-		if anim and not anim.get_animation_list().is_empty():
-			anim.play(anim.get_animation_list()[0])
-		var tree = get_tree()
-		if tree:
-			tree.create_timer(1.5, false).timeout.connect(eff.queue_free)
-	
-	_execute_ground_slam()
 
 func _process_chemical_status(delta: float) -> void:
 	if active_status.is_empty():
@@ -1110,41 +1005,9 @@ func _spawn_reaction_burst(col: Color) -> void:
 	var parent_node := get_parent()
 	if not parent_node:
 		return
-	var burst := CPUParticles3D.new()
-	parent_node.add_child(burst)
-	burst.global_position = global_position + Vector3(0, 1.25, 0)
-	burst.emitting = true
-	burst.one_shot = true
-	burst.explosiveness = 0.95
-	burst.lifetime = 0.55
-	burst.amount = 28
-	burst.spread = 180.0
-	burst.gravity = Vector3(0, -2.5, 0)
-	burst.initial_velocity_min = 3.5
-	burst.initial_velocity_max = 7.5
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 4.0
-	var sphere := SphereMesh.new()
-	sphere.radius = 0.08
-	sphere.height = 0.16
-	sphere.material = mat
-	burst.mesh = sphere
-	get_tree().create_timer(0.65, false).timeout.connect(burst.queue_free)
-
-	if ResourceLoader.exists("res://assets/audio/water_sword/charged-slash.MP3"):
-		var sfx := AudioStreamPlayer3D.new()
-		sfx.stream = load("res://assets/audio/water_sword/charged-slash.MP3")
-		sfx.pitch_scale = 1.35
-		sfx.volume_db = -4.0
-		sfx.max_distance = 45.0
-		parent_node.add_child(sfx)
-		sfx.global_position = global_position + Vector3(0, 1.25, 0)
-		sfx.play()
-		sfx.finished.connect(sfx.queue_free)
+	var pos := global_position + Vector3(0, 1.25, 0)
+	GameData.spawn_spark_burst(parent_node, pos, col, 28, 0.55, 0.08, 3.5, 7.5, -2.5, 180.0, 0.95, 4.0, 0.65)
+	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.MP3", 1.35, -4.0, pos)
 
 func _collect_meshes(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -1198,34 +1061,26 @@ func _spawn_telegraph_ring(pos: Vector3, radius: float, duration: float, col: Co
 	parent_node.add_child(root_ring)
 	root_ring.global_position = Vector3(pos.x, pos.y + 0.06, pos.z)
 
-	var outer_mesh := CylinderMesh.new()
-	outer_mesh.top_radius = radius
-	outer_mesh.bottom_radius = radius
-	outer_mesh.height = 0.02
-	outer_mesh.radial_segments = 24
-	var outer_mat := StandardMaterial3D.new()
-	outer_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	outer_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	outer_mat.albedo_color = Color(col.r, col.g, col.b, 0.18)
-	var outer_inst := MeshInstance3D.new()
-	outer_inst.mesh = outer_mesh
-	outer_inst.material_override = outer_mat
-	root_ring.add_child(outer_inst)
-
-	var inner_mesh := CylinderMesh.new()
-	inner_mesh.top_radius = radius
-	inner_mesh.bottom_radius = radius
-	inner_mesh.height = 0.03
-	inner_mesh.radial_segments = 24
-	var inner_mat := StandardMaterial3D.new()
-	inner_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	inner_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	inner_mat.albedo_color = Color(col.r, col.g, col.b, 0.36)
-	var inner_inst := MeshInstance3D.new()
-	inner_inst.mesh = inner_mesh
-	inner_inst.material_override = inner_mat
-	inner_inst.scale = Vector3(0.1, 1.0, 0.1)
-	root_ring.add_child(inner_inst)
+	var inner_inst: MeshInstance3D = null
+	for spec in [
+		{"height": 0.02, "alpha": 0.18, "scale": 1.0},
+		{"height": 0.03, "alpha": 0.36, "scale": 0.1},
+	]:
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = radius
+		mesh.bottom_radius = radius
+		mesh.height = spec["height"]
+		mesh.radial_segments = 24
+		var mat := StandardMaterial3D.new()
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(col.r, col.g, col.b, spec["alpha"])
+		var inst := MeshInstance3D.new()
+		inst.mesh = mesh
+		inst.material_override = mat
+		inst.scale = Vector3(spec["scale"], 1.0, spec["scale"])
+		root_ring.add_child(inst)
+		inner_inst = inst
 
 	var tw := root_ring.create_tween()
 	tw.tween_property(inner_inst, "scale", Vector3.ONE, duration).set_ease(Tween.EASE_OUT)
@@ -1234,15 +1089,5 @@ func _spawn_telegraph_ring(pos: Vector3, radius: float, duration: float, col: Co
 func _play_golem_sfx(path: String, pitch: float = 1.0, vol_db: float = 0.0, pos: Vector3 = Vector3.ZERO) -> void:
 	if not is_inside_tree() or not ResourceLoader.exists(path):
 		return
-	var parent_node := get_parent()
-	if not parent_node:
-		return
-	var sfx := AudioStreamPlayer3D.new()
-	sfx.stream = load(path)
-	sfx.pitch_scale = pitch
-	sfx.volume_db = vol_db
-	sfx.max_distance = 45.0
-	parent_node.add_child(sfx)
-	sfx.global_position = global_position + Vector3(0, 1.2, 0) if pos == Vector3.ZERO else pos
-	sfx.play()
-	sfx.finished.connect(sfx.queue_free)
+	var target_pos := (global_position + Vector3(0, 1.2, 0)) if pos == Vector3.ZERO else pos
+	GameData.play_sfx_3d(get_parent(), load(path) as AudioStream, target_pos, pitch, vol_db, 45.0)

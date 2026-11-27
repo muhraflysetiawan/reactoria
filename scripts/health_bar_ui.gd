@@ -47,9 +47,6 @@ var hp_bar_mat: ShaderMaterial = null
 var ghost_bar_mat: ShaderMaterial = null
 
 func _ready() -> void:
-	# Pastikan UI tidak memblokir input mouse sama sekali
-	_set_ignore_mouse_filter(self)
-	
 	# Simpan posisi awal Heart Icon
 	if heart_shake:
 		heart_base_pos = heart_shake.position
@@ -71,35 +68,23 @@ func _ready() -> void:
 	# Set tampilan awal
 	set_health(current_health, max_health, false)
 
-func _set_ignore_mouse_filter(node: Node) -> void:
-	if node is Control:
-		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for child in node.get_children():
-		_set_ignore_mouse_filter(child)
-
 func _setup_materials() -> void:
-	# Duplicate material agar instansiasi independen
-	if hp_bar and hp_bar.material is ShaderMaterial:
-		hp_bar_mat = hp_bar.material.duplicate()
-		hp_bar.material = hp_bar_mat
-	elif hp_bar:
-		var shader_res = load("res://shaders/slanted_hp_bar.gdshader")
-		if shader_res:
-			hp_bar_mat = ShaderMaterial.new()
-			hp_bar_mat.shader = shader_res
-			hp_bar.material = hp_bar_mat
-			
-	if ghost_bar and ghost_bar.material is ShaderMaterial:
-		ghost_bar_mat = ghost_bar.material.duplicate()
-		ghost_bar.material = ghost_bar_mat
-	elif ghost_bar:
-		var shader_res = load("res://shaders/slanted_hp_bar.gdshader")
-		if shader_res:
-			ghost_bar_mat = ShaderMaterial.new()
-			ghost_bar_mat.shader = shader_res
-			# Berikan tint kuning-oranye untuk trailing damage lag bar
-			ghost_bar_mat.set_shader_parameter("tint_color", Color(1.0, 0.88, 0.45, 0.95))
-			ghost_bar.material = ghost_bar_mat
+	hp_bar_mat = _init_bar_material(hp_bar, Color.WHITE)
+	ghost_bar_mat = _init_bar_material(ghost_bar, Color(1.0, 0.88, 0.45, 0.95))
+
+func _init_bar_material(bar: TextureRect, fallback_tint: Color) -> ShaderMaterial:
+	if not bar:
+		return null
+	var mat: ShaderMaterial = null
+	if bar.material is ShaderMaterial:
+		mat = bar.material.duplicate()
+	else:
+		mat = ShaderMaterial.new()
+		mat.shader = preload("res://shaders/slanted_hp_bar.gdshader")
+		if fallback_tint != Color.WHITE:
+			mat.set_shader_parameter("tint_color", fallback_tint)
+	bar.material = mat
+	return mat
 
 func _connect_to_player() -> void:
 	await get_tree().process_frame
@@ -107,8 +92,6 @@ func _connect_to_player() -> void:
 	if player:
 		if player.has_signal("health_changed") and not player.health_changed.is_connected(_on_player_health_changed):
 			player.health_changed.connect(_on_player_health_changed)
-		if player.has_signal("damaged") and not player.damaged.is_connected(_on_player_damaged):
-			player.damaged.connect(_on_player_damaged)
 		# Update nilai awal dari player
 		if "current_health" in player and "max_health" in player:
 			set_health(player.current_health, player.max_health, false)
@@ -280,7 +263,3 @@ func _update_low_hp_pulsation(delta: float) -> void:
 # Callback sinyal player
 func _on_player_health_changed(curr: float, max_val: float) -> void:
 	set_health(curr, max_val, true)
-
-func _on_player_damaged(_amount: float) -> void:
-	# Dilayani otomatis oleh _on_player_health_changed
-	pass

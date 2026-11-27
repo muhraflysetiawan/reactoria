@@ -34,8 +34,6 @@ const WEAPON_WIDTH: float = 159.0
 const WEAPON_RIGHT_MARGIN: float = 28.0
 const LEFT_TEXT_X: float = 18.0
 const WEAPON_GAP: float = 12.0
-const MAX_INDIVIDUAL_SLOTS: int = 20
-const SEGMENTED_BAR_DIVISIONS: int = 10
 
 @onready var shake_container: Control = $ShakeContainer
 @onready var frame_canvas: Control = $ShakeContainer/FrameCanvas
@@ -61,8 +59,6 @@ var _connected_player: Node = null
 
 
 func _ready() -> void:
-	_set_ignore_mouse_filter(self)
-
 	if weapon_container:
 		_weapon_base_pos = weapon_container.position
 
@@ -98,13 +94,6 @@ func _process(delta: float) -> void:
 		)
 	elif shake_container and shake_container.position != Vector2.ZERO:
 		shake_container.position = Vector2.ZERO
-
-
-func _set_ignore_mouse_filter(node: Node) -> void:
-	if node is Control:
-		node.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	for child in node.get_children():
-		_set_ignore_mouse_filter(child)
 
 
 func _connect_to_player() -> void:
@@ -336,18 +325,11 @@ func _draw_bullet_slots() -> void:
 	var slot_h: float = maxf(6.0, h - pad_y * 2.0)
 	var is_low: bool = (not is_reloading) and (current_ammo <= _get_low_ammo_threshold())
 	var fill_color: Color = low_accent_color if is_low else ready_accent_color
-
-	# Gunakan segmen gauge proporsional jika kapasitas peluru > 20 agar tidak padat/meluap
-	if n > MAX_INDIVIDUAL_SLOTS:
-		var ratio: float = reload_progress if is_reloading else clampf(float(current_ammo) / float(n), 0.0, 1.0)
-		_draw_segmented_slots(w, pad_y, slot_h, SEGMENTED_BAR_DIVISIONS, ratio, ready_accent_color if is_reloading else fill_color)
-		return
-
 	var gap: float = 5.0 if n <= 10 else (3.5 if n <= 15 else 2.5)
 	var skew_x: float = 3.5 if n <= 12 else 2.5
 	var usable_w: float = maxf(12.0, w - skew_x)
 	var slot_w: float = maxf(2.0, (usable_w - gap * float(n - 1)) / float(n))
-	var float_reload_slots: float = reload_progress * float(n)
+	var filled_total: float = reload_progress * float(n) if is_reloading else float(current_ammo)
 
 	for i in range(n):
 		var x0: float = float(i) * (slot_w + gap)
@@ -358,38 +340,11 @@ func _draw_bullet_slots() -> void:
 			Vector2(x0 + skew_x, pad_y + slot_h),
 		])
 		var border_poly := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]])
-
-		if is_reloading:
-			var slot_fill: float = clampf(float_reload_slots - float(i), 0.0, 1.0)
-			_draw_partial_slot(poly, x0, slot_w, skew_x, pad_y, slot_h, slot_fill, ready_accent_color, border_poly)
-		elif i < current_ammo:
+		var slot_fill: float = clampf(filled_total - float(i), 0.0, 1.0)
+		if is_reloading or (slot_fill > 0.01 and slot_fill < 0.99):
+			_draw_partial_slot(poly, x0, slot_w, skew_x, pad_y, slot_h, slot_fill, fill_color, border_poly)
+		elif slot_fill >= 0.99:
 			_draw_filled_slot(poly, fill_color, border_poly)
-		else:
-			bullet_slots.draw_colored_polygon(poly, empty_slot_color)
-			bullet_slots.draw_polyline(border_poly, Color(0.32, 0.37, 0.43, 0.8), 1.5, true)
-
-
-func _draw_segmented_slots(w: float, pad_y: float, slot_h: float, segments: int, ratio: float, fill_color: Color) -> void:
-	var gap: float = 4.0
-	var skew_x: float = 3.5
-	var usable_w: float = maxf(12.0, w - skew_x)
-	var seg_w: float = (usable_w - gap * float(segments - 1)) / float(segments)
-	var filled_segments: float = ratio * float(segments)
-
-	for i in range(segments):
-		var x0: float = float(i) * (seg_w + gap)
-		var poly := PackedVector2Array([
-			Vector2(x0, pad_y),
-			Vector2(x0 + seg_w, pad_y),
-			Vector2(x0 + seg_w + skew_x, pad_y + slot_h),
-			Vector2(x0 + skew_x, pad_y + slot_h),
-		])
-		var border_poly := PackedVector2Array([poly[0], poly[1], poly[2], poly[3], poly[0]])
-		var seg_fill: float = clampf(filled_segments - float(i), 0.0, 1.0)
-		if seg_fill >= 0.99:
-			_draw_filled_slot(poly, fill_color, border_poly)
-		elif seg_fill > 0.01:
-			_draw_partial_slot(poly, x0, seg_w, skew_x, pad_y, slot_h, seg_fill, fill_color, border_poly)
 		else:
 			bullet_slots.draw_colored_polygon(poly, empty_slot_color)
 			bullet_slots.draw_polyline(border_poly, Color(0.32, 0.37, 0.43, 0.8), 1.5, true)

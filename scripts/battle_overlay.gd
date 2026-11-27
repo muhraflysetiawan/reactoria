@@ -10,8 +10,6 @@ const COMBINE_SCENE := "res://scenes/combine_element.tscn"
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 const BUTTON_SHADER := preload("res://shaders/menu_button_frame.gdshader")
 const FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
-const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
-const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
 
 @onready var status_label: Label = %StatusLabel
 @onready var target_panel: PanelContainer = %TargetPanel
@@ -19,7 +17,6 @@ const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
 @onready var target_status_label: Label = %TargetStatusLabel
 @onready var target_hp_bar: ProgressBar = %TargetHpBar
 @onready var target_hp_text: Label = %TargetHpText
-@onready var combat_hints_panel: PanelContainer = %CombatHintsPanel
 @onready var weapon_badge_label: Label = %WeaponBadgeLabel
 @onready var combat_readiness_label: Label = %CombatReadinessLabel
 @onready var modal_root: Control = %ModalRoot
@@ -42,7 +39,6 @@ var _parry_flash_timer: float = 0.0
 
 var _sfx_hover: AudioStreamPlayer
 var _sfx_click: AudioStreamPlayer
-var _hover_tweens: Dictionary = {}
 var _first_button: Button = null
 
 
@@ -50,13 +46,9 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	modal_root.visible = false
 
-	_sfx_hover = AudioStreamPlayer.new()
-	_sfx_hover.stream = SFX_HOVER
-	add_child(_sfx_hover)
-
-	_sfx_click = AudioStreamPlayer.new()
-	_sfx_click.stream = SFX_CLICK
-	add_child(_sfx_click)
+	var sfx := GameData.attach_ui_sfx(self)
+	_sfx_hover = sfx[0]
+	_sfx_click = sfx[1]
 
 	settings_panel.closed.connect(_on_settings_closed)
 	call_deferred("_bind_arena_entities")
@@ -330,7 +322,7 @@ func _refresh_readiness_strip() -> void:
 
 
 func _open_pause() -> void:
-	var summary := "Golem tersisa: %d dari %d  |  Waktu: %s" % [_remaining_enemies, _total_enemies, _format_time(_elapsed_time)]
+	var summary := "Golem tersisa: %d dari %d  |  Waktu: %s" % [_remaining_enemies, _total_enemies, GameData.format_time(_elapsed_time)]
 	if GameData.is_campaign_mode():
 		var st := GameData.get_current_stage()
 		summary = "Stage %d: %s  |  %s" % [int(st["stage_number"]), st["title"], summary]
@@ -353,7 +345,7 @@ func _open_pause() -> void:
 
 func _open_victory() -> void:
 	var res := GameData.complete_current_stage(_elapsed_time)
-	var summary := "Seluruh %d Golem dikalahkan dalam %s." % [_total_enemies, _format_time(_elapsed_time)]
+	var summary := "Seluruh %d Golem dikalahkan dalam %s." % [_total_enemies, GameData.format_time(_elapsed_time)]
 	var actions: Array[Dictionary] = []
 
 	if bool(res.get("campaign_mode", false)):
@@ -361,7 +353,7 @@ func _open_victory() -> void:
 		var parts: Array[String] = []
 		var record_note := " (Rekor Baru!)" if bool(res.get("is_new_best", false)) else ""
 		parts.append("Stage %d (%s) ditaklukkan dalam %s%s." % [
-			int(st["stage_number"]), st["title"], _format_time(_elapsed_time), record_note
+			int(st["stage_number"]), st["title"], GameData.format_time(_elapsed_time), record_note
 		])
 		var new_els: Array = res.get("newly_unlocked_elements", [])
 		if not new_els.is_empty():
@@ -407,7 +399,7 @@ func _open_victory() -> void:
 
 func _open_defeat() -> void:
 	var defeated := maxi(0, _total_enemies - _remaining_enemies)
-	var summary := "Golem dikalahkan: %d dari %d  |  Bertahan: %s" % [defeated, _total_enemies, _format_time(_elapsed_time)]
+	var summary := "Golem dikalahkan: %d dari %d  |  Bertahan: %s" % [defeated, _total_enemies, GameData.format_time(_elapsed_time)]
 	if GameData.is_campaign_mode():
 		var st := GameData.get_current_stage()
 		summary = "Stage %d: %s\n%s" % [int(st["stage_number"]), st["title"], summary]
@@ -447,7 +439,6 @@ func _show_modal(target_state: OverlayState, title_text: String, title_color: Co
 	modal_title.add_theme_color_override("font_color", title_color)
 	modal_summary.text = summary_text
 
-	_hover_tweens.clear()
 	for child in buttons_box.get_children():
 		child.queue_free()
 
@@ -510,21 +501,7 @@ func _build_shader_button(label_text: String, highlighted: bool, callback: Calla
 	for state_name in ["normal", "pressed", "hover", "focus"]:
 		btn.add_theme_stylebox_override(state_name, empty)
 
-	btn.mouse_entered.connect(func():
-		_sfx_hover.play()
-		_animate_button_frame(frame, 1.0)
-	)
-	btn.mouse_exited.connect(func():
-		if not btn.has_focus():
-			_animate_button_frame(frame, 0.0)
-	)
-	btn.focus_entered.connect(func():
-		_animate_button_frame(frame, 1.0)
-	)
-	btn.focus_exited.connect(func():
-		if not btn.is_hovered():
-			_animate_button_frame(frame, 0.0)
-	)
+	GameData.connect_shader_button(btn, frame, _sfx_hover)
 	btn.pressed.connect(func():
 		_sfx_click.play()
 		callback.call()
@@ -533,22 +510,6 @@ func _build_shader_button(label_text: String, highlighted: bool, callback: Calla
 	slot.add_child(btn)
 	buttons_box.add_child(slot)
 	return btn
-
-
-func _animate_button_frame(frame: ColorRect, target: float) -> void:
-	if not is_instance_valid(frame):
-		return
-	if _hover_tweens.has(frame) and _hover_tweens[frame] is Tween and _hover_tweens[frame].is_running():
-		_hover_tweens[frame].kill()
-	var mat := frame.material as ShaderMaterial
-	if mat == null:
-		return
-	var raw_hover = mat.get_shader_parameter("hover")
-	var current := float(raw_hover) if raw_hover != null else 0.0
-	var dur := 0.14 if target > 0.5 else 0.2
-	var t := create_tween()
-	t.tween_method(func(v: float): mat.set_shader_parameter("hover", v), current, target, dur)
-	_hover_tweens[frame] = t
 
 
 func _resume_game() -> void:
@@ -579,8 +540,3 @@ func _go_to_scene(scene_path: String) -> void:
 	get_tree().paused = false
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	get_tree().change_scene_to_file(scene_path)
-
-
-func _format_time(secs: float) -> String:
-	var total := int(maxf(0.0, secs))
-	return "%02d:%02d" % [total / 60, total % 60]

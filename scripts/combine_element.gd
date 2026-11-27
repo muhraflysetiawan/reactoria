@@ -7,9 +7,6 @@ const MENU_SCENE := "res://scenes/main_menu.tscn"
 const FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
 const FONT_MEDIUM := preload("res://assets/fonts/Cinzel-Medium.ttf")
 
-const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
-const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
-
 const ELEMENT_TABLE_FIELDS: Array[Dictionary] = [
 	{"key": "atomic_number", "label": "Nomor Atom", "suffix": ""},
 	{"key": "relative_atomic_mass", "label": "Massa Atom Relatif", "suffix": ""},
@@ -71,7 +68,9 @@ var _saved_current_recipe: bool = false
 var _stage_banner_label: Label = null
 
 func _ready() -> void:
-	_init_sfx()
+	var sfx := GameData.attach_ui_sfx(self)
+	_sfx_hover = sfx[0]
+	_sfx_click = sfx[1]
 	_init_info_modal()
 	GameData.sanitize_loadout_for_unlocks()
 	_build_stage_banner()
@@ -120,7 +119,7 @@ func _build_stage_banner() -> void:
 func _refresh_stage_banner() -> void:
 	if _stage_banner_label == null:
 		return
-	var unlocked_recipes := GameData.get_unlocked_weapon_count()
+	var unlocked_recipes := GameData.WEAPONS.filter(func(w): return GameData.is_weapon_unlocked(w)).size()
 	var total_recipes := GameData.WEAPONS.size()
 	if GameData.is_campaign_mode():
 		var st := GameData.get_current_stage()
@@ -130,14 +129,6 @@ func _refresh_stage_banner() -> void:
 	else:
 		_stage_banner_label.text = "Mode Arena Bebas  |  Resep Terbuka: %d/%d" % [unlocked_recipes, total_recipes]
 
-func _init_sfx() -> void:
-	_sfx_hover = AudioStreamPlayer.new()
-	_sfx_hover.stream = SFX_HOVER
-	add_child(_sfx_hover)
-	_sfx_click = AudioStreamPlayer.new()
-	_sfx_click.stream = SFX_CLICK
-	add_child(_sfx_click)
-
 func _gather_elements() -> void:
 	var seen := {}
 	for w in GameData.WEAPONS:
@@ -146,18 +137,20 @@ func _gather_elements() -> void:
 				seen[el] = true
 				all_elements.append(el)
 
-func _get_element_info(el: String) -> Dictionary:
-	return ElementData.get_info(el)
-
 func _build_element_buttons() -> void:
 	for child in element_grid.get_children():
 		child.queue_free()
 	_element_buttons.clear()
 
+	var unlock_stages := {}
+	for st in GameData.CAMPAIGN_STAGES:
+		for sym: String in st.get("unlock_elements", []):
+			unlock_stages[sym] = int(st.get("stage_number", 0))
+
 	for el in all_elements:
-		var info: Dictionary = _get_element_info(el)
+		var info: Dictionary = ElementData.get_info(el)
 		var is_unlocked := GameData.is_element_unlocked(el)
-		var unlock_stage := GameData.get_element_unlock_stage_number(el)
+		var unlock_stage := int(unlock_stages.get(el, 0))
 		var btn := Button.new()
 		btn.custom_minimum_size = Vector2(88, 88)
 		btn.disabled = not is_unlocked
@@ -200,26 +193,11 @@ func _build_element_buttons() -> void:
 
 		var info_btn := Button.new()
 		info_btn.text = "i"
-		# info_btn.custom_minimum_size = Vector2(24, 24)
 		info_btn.size = Vector2(24, 16)
 		info_btn.position = Vector2(btn.custom_minimum_size.x - 28, 4)
 		info_btn.focus_mode = Control.FOCUS_NONE
 		info_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-
-		# var style := StyleBoxFlat.new()
-		# style.bg_color = Color(0.18, 0.2, 0.25, 0.9)
-		# style.set_corner_radius_all(16)
-		# info_btn.add_theme_stylebox_override("normal", style)
-		
-		# var hover_info_style := style.duplicate() as StyleBoxFlat
-		# hover_info_style.bg_color = Color(0.35, 0.5, 0.65, 0.95)
-		# info_btn.add_theme_stylebox_override("hover", hover_info_style)
-
-		# info_btn.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
-		# info_btn.add_theme_color_override("font_hover_color", Color.WHITE)
-
-		var font = load("res://assets/fonts/Cinzel-Bold.ttf")
-		info_btn.add_theme_font_override("font", font)
+		info_btn.add_theme_font_override("font", FONT_BOLD)
 		info_btn.add_theme_font_size_override("font_size", 12)
 
 		info_btn.pressed.connect(_show_element_info.bind(el))
@@ -309,7 +287,7 @@ func _update_display() -> void:
 	if not matched_weapon.is_empty():
 		result_question.visible = false
 		result_icon.visible = true
-		var elem_info: Dictionary = _get_element_info(selected_elements[0])
+		var elem_info: Dictionary = ElementData.get_info(selected_elements[0])
 		result_icon.texture = load(elem_info["icon"])
 		result_name.text = matched_weapon["name"]
 		result_name.add_theme_color_override("font_color", matched_weapon["color"])
@@ -386,7 +364,7 @@ func _render_slots() -> void:
 
 	for i in selected_elements.size():
 		var el: String = selected_elements[i]
-		var info: Dictionary = _get_element_info(el)
+		var info: Dictionary = ElementData.get_info(el)
 
 		if i > 0:
 			var plus := Label.new()
@@ -448,7 +426,7 @@ func _update_element_button_highlights() -> void:
 			continue
 		var is_selected: bool = selected_elements.has(el)
 		if is_selected:
-			var info: Dictionary = _get_element_info(el)
+			var info: Dictionary = ElementData.get_info(el)
 			var sel_style := StyleBoxFlat.new()
 			sel_style.bg_color = Color(0, 0, 0, 0)
 			sel_style.border_color = info["color"]
@@ -522,18 +500,12 @@ func _on_combine_pressed() -> void:
 		return
 	_sfx_click.play()
 	GameData.set_loadout(_loadout_slots[0], _loadout_slots[1])
-	set_process_input(false)
-	var t := create_tween()
-	t.tween_property(self, "modulate:a", 0.0, 0.35).set_ease(Tween.EASE_IN)
-	t.tween_callback(func(): get_tree().change_scene_to_file(ARENA_SCENE))
+	GameData.fade_to_scene(self, ARENA_SCENE)
 
 func _on_back_pressed() -> void:
 	_sfx_click.play()
-	set_process_input(false)
 	var target := CAMPAIGN_MAP_SCENE if GameData.is_campaign_mode() else MENU_SCENE
-	var t := create_tween()
-	t.tween_property(self, "modulate:a", 0.0, 0.35).set_ease(Tween.EASE_IN)
-	t.tween_callback(func(): get_tree().change_scene_to_file(target))
+	GameData.fade_to_scene(self, target)
 
 func _on_reset_pressed() -> void:
 	_sfx_click.play()
@@ -558,15 +530,14 @@ func _init_info_modal() -> void:
 
 func _show_element_info(el: String) -> void:
 	_sfx_click.play()
-	var info: Dictionary = _get_element_info(el)
+	var info: Dictionary = ElementData.get_info(el)
 
 	info_title.text = info.get("name", el)
 	var elem_color: Color = info.get("color", Color(0.95, 0.92, 0.85))
 	info_title.add_theme_color_override("font_color", elem_color)
 	info_icon.texture = load(info.get("icon", ElementData.DEFAULT_ICON))
 
-	var raw_desc: String = info.get("desc", "")
-	var desc_text := RegEx.create_from_string(r"\n\s*").sub(raw_desc, " ", true).strip_edges()
+	var desc_text: String = info.get("desc", "").strip_edges()
 	if desc_text.is_empty():
 		info_desc.text = "Belum ada penjelasan detail untuk unsur ini."
 		info_desc.add_theme_color_override("font_color", Color(0.6, 0.6, 0.6))

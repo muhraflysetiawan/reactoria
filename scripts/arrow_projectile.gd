@@ -88,7 +88,8 @@ func _handle_collision(target: Node) -> void:
 			push.y = 0.25
 			enemy.velocity += push.normalized() * knockback_force
 			
-	_spawn_impact_particles(global_position)
+	if get_parent():
+		GameData.spawn_spark_burst(get_parent(), global_position, trail_color, 16, 0.35, 0.05, 3.0, 6.0, -5.0)
 	
 	if hit_sfx and hit_audio:
 		hit_audio.stream = hit_sfx
@@ -98,36 +99,3 @@ func _handle_collision(target: Node) -> void:
 		hit_audio.finished.connect(queue_free)
 	else:
 		queue_free()
-
-func _spawn_impact_particles(pos: Vector3) -> void:
-	var parent_node = get_parent()
-	if not parent_node:
-		return
-		
-	var spark = CPUParticles3D.new()
-	parent_node.add_child(spark)
-	spark.global_position = pos
-	spark.emitting = true
-	spark.one_shot = true
-	spark.explosiveness = 0.95
-	spark.lifetime = 0.35
-	spark.amount = 16
-	spark.spread = 180.0
-	spark.gravity = Vector3(0, -5.0, 0)
-	spark.initial_velocity_min = 3.0
-	spark.initial_velocity_max = 6.0
-	
-	var mat = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = trail_color
-	mat.emission_enabled = true
-	mat.emission = trail_color
-	mat.emission_energy_multiplier = 3.0
-	
-	var sphere = SphereMesh.new()
-	sphere.radius = 0.05
-	sphere.height = 0.1
-	sphere.material = mat
-	spark.mesh = sphere
-	
-	get_tree().create_timer(0.4, false).timeout.connect(spark.queue_free)

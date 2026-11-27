@@ -36,31 +36,21 @@ var trail_mesh_inst: MeshInstance3D = null
 var trail_points: Array[Dictionary] = [] # Array dari {base: Vector3, tip: Vector3, time: float}
 var trail_material: StandardMaterial3D = null
 
-var _initialized: bool = false
-
-
 func _ready() -> void:
 	# Cari node di scene tree jika sudah ada
-	sword_mesh = _find_mesh(self)
+	for m in find_children("", "MeshInstance3D", true, false):
+		if m.name != "SwordTrail":
+			sword_mesh = m
+			break
 	aura_particles = get_node_or_null("AuraParticles") as CPUParticles3D
 	audio_swing = get_node_or_null("AudioSwing") as AudioStreamPlayer3D
 	audio_hit = get_node_or_null("AudioHit") as AudioStreamPlayer3D
-
-	# Jika belum diinisialisasi dari luar, ambil data dari GameData
-	if not _initialized:
-		var config := {}
-		var gd = get_node_or_null("/root/GameData")
-		if gd and gd.has_method("get_weapon_data"):
-			config = gd.get_weapon_data()
-		setup_weapon_effects(config)
 
 
 ## -------------------------------------------------------------
 ## 1. FUNGSI UTAMA: Konfigurasi Semua Efek dari Data Senjata
 ## -------------------------------------------------------------
 func setup_weapon_effects(config: Dictionary = {}) -> void:
-	_initialized = true
-	
 	if config.has("id"):
 		weapon_id = config["id"]
 
@@ -80,10 +70,6 @@ func setup_weapon_effects(config: Dictionary = {}) -> void:
 	var sounds: Array = config.get("sounds", [])
 	var speeds: Array = config.get("sound_speeds", [])
 	setup_sound_effect(sounds, speeds)
-
-	# 4. Material Khusus (Untuk Aqua Saber / Water Sword)
-	if weapon_id == "h2o_sword":
-		_setup_water_sword_materials()
 
 
 ## -------------------------------------------------------------
@@ -285,15 +271,8 @@ func _process(delta: float) -> void:
 		elif sword_mesh:
 			var aabb: AABB = sword_mesh.get_aabb()
 			var center: Vector3 = aabb.get_center()
-			var longest_index: int = aabb.get_longest_axis_index()
-			var offset: Vector3 = Vector3.ZERO
-			match longest_index:
-				Vector3.AXIS_X:
-					offset = Vector3(aabb.size.x * 0.45, 0, 0)
-				Vector3.AXIS_Y:
-					offset = Vector3(0, aabb.size.y * 0.45, 0)
-				Vector3.AXIS_Z:
-					offset = Vector3(0, 0, aabb.size.z * 0.45)
+			var offset := Vector3.ZERO
+			offset[aabb.get_longest_axis_index()] = aabb.get_longest_axis_size() * 0.45
 			current_base = sword_mesh.to_global(center - offset)
 			current_tip = sword_mesh.to_global(center + offset)
 		else:
@@ -347,72 +326,3 @@ func _render_trail() -> void:
 
 	imm_mesh.surface_end()
 	trail_mesh_inst.mesh = imm_mesh
-
-
-## Helper pencarian mesh dalam hierarki node
-func _find_mesh(node: Node) -> MeshInstance3D:
-	if node is MeshInstance3D and node.name != "SwordTrail":
-		return node
-	for child in node.get_children():
-		var found = _find_mesh(child)
-		if found:
-			return found
-	return null
-
-
-## Material bawaan khusus Aqua Saber (H2O)
-func _setup_water_sword_materials() -> void:
-	if not sword_mesh or not sword_mesh.mesh:
-		return
-
-	# Material 0: Blade - Silvery cyan sharp blade with glowing edge
-	var mat_blade = StandardMaterial3D.new()
-	mat_blade.albedo_color = Color(0.85, 0.95, 1.0)
-	mat_blade.metallic = 0.92
-	mat_blade.roughness = 0.18
-	mat_blade.emission_enabled = true
-	mat_blade.emission = Color(0.12, 0.45, 0.85)
-	mat_blade.emission_energy_multiplier = 0.8
-	sword_mesh.set_surface_override_material(0, mat_blade)
-
-	# Material 1: Wave Trim - Glowing cyan wave patterns
-	var mat_trim = StandardMaterial3D.new()
-	mat_trim.albedo_color = Color(0.1, 0.75, 1.0)
-	mat_trim.metallic = 0.6
-	mat_trim.roughness = 0.25
-	mat_trim.emission_enabled = true
-	mat_trim.emission = Color(0.2, 0.85, 1.0)
-	mat_trim.emission_energy_multiplier = 1.8
-	sword_mesh.set_surface_override_material(1, mat_trim)
-
-	# Material 2: Gem - Brilliant glowing sapphire
-	var mat_gem = StandardMaterial3D.new()
-	mat_gem.albedo_color = Color(0.05, 0.5, 1.0)
-	mat_gem.metallic = 0.3
-	mat_gem.roughness = 0.1
-	mat_gem.emission_enabled = true
-	mat_gem.emission = Color(0.1, 0.9, 1.0)
-	mat_gem.emission_energy_multiplier = 2.5
-	sword_mesh.set_surface_override_material(2, mat_gem)
-
-	# Material 3 & 6: Dark Guard
-	var mat_guard = StandardMaterial3D.new()
-	mat_guard.albedo_color = Color(0.08, 0.15, 0.25)
-	mat_guard.metallic = 0.85
-	mat_guard.roughness = 0.35
-	sword_mesh.set_surface_override_material(3, mat_guard)
-	sword_mesh.set_surface_override_material(6, mat_guard)
-
-	# Material 4: Grip
-	var mat_grip = StandardMaterial3D.new()
-	mat_grip.albedo_color = Color(0.04, 0.08, 0.14)
-	mat_grip.metallic = 0.1
-	mat_grip.roughness = 0.8
-	sword_mesh.set_surface_override_material(4, mat_grip)
-
-	# Material 5: Strap
-	var mat_strap = StandardMaterial3D.new()
-	mat_strap.albedo_color = Color(0.1, 0.6, 0.95)
-	mat_strap.metallic = 0.2
-	mat_strap.roughness = 0.5
-	sword_mesh.set_surface_override_material(5, mat_strap)

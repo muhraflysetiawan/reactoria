@@ -9,11 +9,7 @@ const ELEMENT_INFO: Dictionary = {
 		"name": "Hidrogen (H)",
 		"icon": "res://assets/ui/campaign/elements/hydrogen.svg",
 		"color": Color(0.35, 0.75, 1.0),
-		"desc": "Hydrogen is the lightest chemical element, with the atomic 
-				number 1 and the chemical symbol H. It is the first element in the 
-				periodic table and the most abundant element in the universe. This 
-				element is a primary constituent of stars—including the Sun—and 
-				plays a crucial role in the formation of water and various chemical compounds.",
+		"desc": "Hydrogen is the lightest chemical element, with the atomic number 1 and the chemical symbol H. It is the first element in the periodic table and the most abundant element in the universe. This element is a primary constituent of stars—including the Sun—and plays a crucial role in the formation of water and various chemical compounds.",
 		"atomic_number": 1,
 		"relative_atomic_mass": 1.008,
 		"proton": 1,

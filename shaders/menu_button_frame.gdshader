@@ -48,14 +48,6 @@ void fragment() {
 	float od = ornament_size * 2.5;                        // offset from corner
 	vec4 oc = mix(border_color * 1.2, accent_color * 1.3, active * 0.8);
 
-	// float d1 = abs(px.x - od)                + abs(px.y - od);
-	// float d2 = abs(px.x - rect_size.x + od)  + abs(px.y - od);
-	// float d3 = abs(px.x - od)                + abs(px.y - rect_size.y + od);
-	// float d4 = abs(px.x - rect_size.x + od)  + abs(px.y - rect_size.y + od);
-	// float dm = min(min(d1, d2), min(d3, d4));
-	// float diamond = (1.0 - smoothstep(ornament_size - 0.5, ornament_size + 0.5, dm)) * inside;
-	// color = mix(color, vec4(oc.rgb, 1.0), diamond);
-
 	// ── Horizontal accent lines (between corner ornaments) ──
 	float ly = border_width + 4.0;
 	float hl = max(

@@ -407,5 +407,4 @@ text = "Tutup"
 
 [connection signal="pressed" from="CreditsButton" to="." method="_on_credit_pressed"]
 [connection signal="pressed" from="MenuContainer/CampaignSlot/CampaignButton" to="." method="_on_campaign_pressed"]
-[connection signal="pressed" from="MenuContainer/CreativeSlot/CreativeButton" to="." method="_on_creative_pressed"]
 [connection signal="pressed" from="MenuContainer/SettingSlot/SettingButton" to="." method="_on_setting_pressed"]

@@ -5,7 +5,6 @@ signal health_changed(current_hp: float, max_hp: float)
 signal damaged(amount: float)
 signal died
 signal parry_succeeded
-signal dodge_used(cooldown: float)
 signal target_lock_changed(target: Node3D)
 signal weapon_equipped_changed(weapon_data: Dictionary, is_gun: bool)
 signal gun_ammo_changed(current_ammo: int, max_ammo: int)
@@ -42,105 +41,22 @@ signal gun_reload_state_changed(reloading: bool, duration: float)
 @export var max_health: float = 100.0
 @export var base_attack_power: float = 45.0
 @export var attack_reach: float = 2
-@export var enable_debug_keys: bool = false
 
 @export_group("Dodge")
 @export var dodge_speed: float = 14.5
 @export var dodge_duration: float = 0.28
 @export var dodge_cooldown: float = 0.9
 
-@export_group("Sword Grip Offset")
-## Geser posisi pedang di tangan (X: Kiri/Kanan, Y: Dari pergelangan ke telapak, Z: Maju/Mundur)
-@export var sword_position: Vector3 = Vector3(0, 0, 0):
-	set(val):
-		sword_position = val
-		_update_weapon_transform()
-
-## Sudut rotasi kemiringan pedang di tangan (Pitch, Yaw, Roll)
-@export var sword_rotation: Vector3 = Vector3(0, 190, 0):
-	set(val):
-		sword_rotation = val
-		_update_weapon_transform()
-
-## Skala ukuran pedang
-@export var sword_scale: Vector3 = Vector3(100.0, 100.0, 100.0):
-	set(val):
-		sword_scale = val
-		_update_weapon_transform()
-
-@export_group("Bow Grip Offset")
-## Geser posisi busur di tangan kiri
-@export var bow_position: Vector3 = Vector3(0, 0, 0):
-	set(val):
-		bow_position = val
-		_update_weapon_transform()
-
-## Sudut rotasi busur di tangan kiri
-@export var bow_rotation: Vector3 = Vector3(0, 90, 0):
-	set(val):
-		bow_rotation = val
-		_update_weapon_transform()
-
-## Skala ukuran busur
-@export var bow_scale: Vector3 = Vector3(100.0, 100.0, 100.0):
-	set(val):
-		bow_scale = val
-		_update_weapon_transform()
-
-@export_group("Hammer Grip Offset")
-@export var hammer_position: Vector3 = Vector3(-1.0, 11.5, 1.0):
-	set(val):
-		hammer_position = val
-		_update_weapon_transform()
-
-@export var hammer_rotation: Vector3 = Vector3(0, 190, 0):
-	set(val):
-		hammer_rotation = val
-		_update_weapon_transform()
-
-@export var hammer_scale: Vector3 = Vector3(100.0, 100.0, 100.0):
-	set(val):
-		hammer_scale = val
-		_update_weapon_transform()
-
-@export_group("Spear Grip Offset")
-@export var spear_position: Vector3 = Vector3(-1.0, 11.5, 1.0):
-	set(val):
-		spear_position = val
-		_update_weapon_transform()
-
-@export var spear_rotation: Vector3 = Vector3(0, 190, 0):
-	set(val):
-		spear_rotation = val
-		_update_weapon_transform()
-
-@export var spear_scale: Vector3 = Vector3(100.0, 100.0, 100.0):
-	set(val):
-		spear_scale = val
-		_update_weapon_transform()
-
-@export_group("Gun Grip Offset")
-@export var gun_position: Vector3 = Vector3(-1.0, 11.5, 1.0):
-	set(val):
-		gun_position = val
-		_update_weapon_transform()
-
-@export var gun_rotation: Vector3 = Vector3(0, 190, 0):
-	set(val):
-		gun_rotation = val
-		_update_weapon_transform()
-
-@export var gun_scale: Vector3 = Vector3(100.0, 100.0, 100.0):
-	set(val):
-		gun_scale = val
-		_update_weapon_transform()
-
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var camera: Camera3D = $SpringArm3D/Camera3D
 @onready var visuals: Node3D = $Visuals
 @onready var crosshair: Control = get_node_or_null("CrosshairLayer/Crosshair")
 
-const WeaponBaseScript = preload("res://scripts/weapon.gd")
+const DEFAULT_GRIP := {"pos": Vector3(-1.0, 11.5, 1.0), "rot": Vector3(0, 190, 0), "scale": Vector3(100, 100, 100)}
+const WEAPON_GRIPS: Dictionary = {
+	"sword": {"pos": Vector3.ZERO, "rot": Vector3(0, 190, 0), "scale": Vector3(100, 100, 100)},
+	"bow": {"pos": Vector3.ZERO, "rot": Vector3(0, 90, 0), "scale": Vector3(100, 100, 100)},
+}
 
 const MELEE_COMBOS: Dictionary = {
 	"sword": [
@@ -169,6 +85,13 @@ const WEAPON_LOCOMOTION: Dictionary = {
 	"gun": {"idle": "MC_GUNIDLE", "run": "MC_GUNRUN"},
 }
 
+const GUN_SHOTS: Dictionary = {
+	"charged": {"anim": "MC_GUNCHARGEDSHOT", "speed": 1.6, "dur": 0.90, "delay": 0.34, "lunge": -3.2, "dmg": 2.15, "cd": 0.75},
+	"back": {"anim": "MC_GUNBACKWARDSHOOT", "speed": 1.65, "dur": 0.65, "delay": 0.26, "lunge": -4.2, "dmg": 1.15, "cd": 0.48},
+	"fwd": {"anim": "MC_GUNFORWARDSHOOT", "speed": 1.65, "dur": 0.60, "delay": 0.24, "lunge": 3.2, "dmg": 1.15, "cd": 0.45},
+	"idle": {"anim": "MC_GUNSHOOT", "speed": 1.75, "dur": 0.55, "delay": 0.22, "lunge": -1.2, "dmg": 1.15, "cd": 0.42},
+}
+
 var current_health: float = 100.0
 var anim_player: AnimationPlayer = null
 var skeleton: Skeleton3D = null
@@ -186,7 +109,6 @@ var _ammo_by_weapon: Dictionary = {}
 var gravity: float = 15.0
 var spawn_position: Vector3 = Vector3(0, 0.4, -5.0)
 var mouse_captured: bool = true
-var run_anim_name: String = "MC_RUN"
 
 # Combo Attack System
 var combo_index: int = 1
@@ -245,7 +167,6 @@ func _ready() -> void:
 	spawn_position = global_position
 	current_health = max_health
 	health_changed.emit(current_health, max_health)
-	# _update_hud_hp()
 	capture_mouse()
 	
 	if spring_arm:
@@ -259,8 +180,10 @@ func _ready() -> void:
 	floor_constant_speed = true
 	floor_stop_on_slope = true
 
-	anim_player = _find_node_of_type(self, AnimationPlayer)
-	skeleton = _find_node_of_type(self, Skeleton3D)
+	var anims := find_children("", "AnimationPlayer", true, false)
+	anim_player = anims[0] as AnimationPlayer if not anims.is_empty() else null
+	var skels := find_children("", "Skeleton3D", true, false)
+	skeleton = skels[0] as Skeleton3D if not skels.is_empty() else null
 	
 	# Fix GLB origin offset — Blender export often places armature away from (0,0,0)
 	var char_model = $Visuals/CharacterModel
@@ -300,15 +223,6 @@ func _setup_footstep_audio() -> void:
 	footstep_player.max_distance = 25.0
 	footstep_player.bus = "Master"
 	add_child(footstep_player)
-
-func _find_node_of_type(node: Node, target_type) -> Node:
-	if is_instance_of(node, target_type):
-		return node
-	for child in node.get_children():
-		var found = _find_node_of_type(child, target_type)
-		if found:
-			return found
-	return null
 
 func _setup_animations() -> void:
 	# NLA track animations are embedded in MC.glb
@@ -410,32 +324,12 @@ func _setup_sword_weapon() -> void:
 	else:
 		print("[Player] Error: Gagal load scene senjata dari %s!" % scene_path)
 
-func _update_sword_transform() -> void:
-	_update_weapon_transform()
-
 func _update_weapon_transform() -> void:
 	if sword_holder and is_instance_valid(sword_holder):
-		match current_weapon_type:
-			"bow":
-				sword_holder.position = bow_position
-				sword_holder.rotation_degrees = bow_rotation
-				sword_holder.scale = bow_scale
-			"hammer":
-				sword_holder.position = hammer_position
-				sword_holder.rotation_degrees = hammer_rotation
-				sword_holder.scale = hammer_scale
-			"spear":
-				sword_holder.position = spear_position
-				sword_holder.rotation_degrees = spear_rotation
-				sword_holder.scale = spear_scale
-			"gun":
-				sword_holder.position = gun_position
-				sword_holder.rotation_degrees = gun_rotation
-				sword_holder.scale = gun_scale
-			_:
-				sword_holder.position = sword_position
-				sword_holder.rotation_degrees = sword_rotation
-				sword_holder.scale = sword_scale
+		var grip: Dictionary = WEAPON_GRIPS.get(current_weapon_type, DEFAULT_GRIP)
+		sword_holder.position = grip["pos"]
+		sword_holder.rotation_degrees = grip["rot"]
+		sword_holder.scale = grip["scale"]
 
 func _input(event: InputEvent) -> void:
 	if is_dead or get_tree().paused:
@@ -478,36 +372,25 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed("slot_2"):
 		_try_swap_weapon(1)
 
-	if enable_debug_keys and event is InputEventKey and event.pressed:
-		if event.keycode == KEY_K:
-			respawn()
-		elif event.keycode == KEY_H:
-			take_damage(10.0) # Debug test damage
-		elif event.keycode == KEY_J:
-			heal(25.0) # Debug test heal
-		elif event.keycode == KEY_B:
-			var cycle := ["h2o_sword", "mgo_hammer", "c3h8_hammer", "naoh_spear", "cif3_spear", "hcl_gun", "koh_bow", "c10h8_sword"]
-			var cur_idx := cycle.find(GameData.selected_weapon_id)
-			GameData.selected_weapon_id = cycle[(cur_idx + 1) % cycle.size()]
-			_equip_current_weapon_clean()
-			print("[Player] Debug switch weapon: ", GameData.selected_weapon_id)
-
 func _try_swap_weapon(target_slot: int = -1) -> void:
 	if is_attacking or is_parrying or is_dead or get_tree().paused:
 		return
 	var prev_data: Dictionary = GameData.get_weapon_data()
-	var changed: bool = GameData.swap_active_slot() if target_slot < 0 else GameData.switch_slot(target_slot)
-	if not changed:
+	var next_slot: int = (1 - GameData.active_slot) if target_slot < 0 else target_slot
+	if not GameData.switch_slot(next_slot):
 		return
 	if is_gun_equipped:
 		_ammo_by_weapon[prev_data.get("id", "")] = gun_ammo
 	_equip_current_weapon_clean()
 
-func _equip_current_weapon_clean() -> void:
+func _stop_bow_draw() -> void:
 	if bow_draw_player and is_instance_valid(bow_draw_player):
 		bow_draw_player.stop()
 		bow_draw_player.queue_free()
-		bow_draw_player = null
+	bow_draw_player = null
+
+func _equip_current_weapon_clean() -> void:
+	_stop_bow_draw()
 	combo_index = 1
 	is_attacking = false
 	is_reloading = false
@@ -721,53 +604,36 @@ func _update_footsteps(delta: float, is_moving: bool, is_sprinting: bool) -> voi
 	# Pitch sedikit lebih tinggi saat sprint untuk sensasi kecepatan
 	footstep_player.pitch_scale = 1.25 if is_sprinting else 1.0
 
-func _detect_surface_type() -> String:
-	# 1. Cek metadata dari collider lantai
-	for i in range(get_slide_collision_count()):
-		var col = get_slide_collision(i)
-		var collider = col.get_collider()
-		if collider:
-			if collider.has_meta("surface_type"):
-				return collider.get_meta("surface_type")
-			var cname = collider.name.to_lower()
-			if "rock" in cname or "cliff" in cname:
-				return "rock"
-			if "log" in cname or "wood" in cname or "bridge" in cname:
-				return "log"
-			var parent = collider.get_parent()
-			if parent:
-				if parent.has_meta("surface_type"):
-					return parent.get_meta("surface_type")
-				var pname = parent.name.to_lower()
-				if "rock" in pname or "cliff" in pname:
-					return "rock"
-				if "log" in pname or "wood" in pname or "bridge" in pname:
-					return "log"
+func _surface_from_node(node: Object) -> String:
+	if not (node is Node):
+		return ""
+	for cur in [node, node.get_parent()]:
+		if not cur:
+			continue
+		if cur.has_meta("surface_type"):
+			return str(cur.get_meta("surface_type"))
+		var cname: String = cur.name.to_lower()
+		if "rock" in cname or "cliff" in cname:
+			return "rock"
+		if "log" in cname or "wood" in cname or "bridge" in cname:
+			return "log"
+	return ""
 
-	# 2. Fallback direct RayCast3D ke bawah
+func _detect_surface_type() -> String:
+	for i in range(get_slide_collision_count()):
+		var hit_type := _surface_from_node(get_slide_collision(i).get_collider())
+		if hit_type != "":
+			return hit_type
+
+	# Fallback direct RayCast3D ke bawah
 	var space_state = get_world_3d().direct_space_state
 	var ray_params = PhysicsRayQueryParameters3D.create(global_position + Vector3(0, 0.5, 0), global_position + Vector3(0, -1.5, 0))
 	ray_params.exclude = [get_rid()]
 	var result = space_state.intersect_ray(ray_params)
 	if result:
-		var collider = result.collider
-		if collider:
-			if collider.has_meta("surface_type"):
-				return collider.get_meta("surface_type")
-			var cname = collider.name.to_lower()
-			if "rock" in cname or "cliff" in cname:
-				return "rock"
-			if "log" in cname or "wood" in cname or "bridge" in cname:
-				return "log"
-			var parent = collider.get_parent()
-			if parent:
-				if parent.has_meta("surface_type"):
-					return parent.get_meta("surface_type")
-				var pname = parent.name.to_lower()
-				if "rock" in pname or "cliff" in pname:
-					return "rock"
-				if "log" in pname or "wood" in pname or "bridge" in pname:
-					return "log"
+		var hit_type := _surface_from_node(result.collider)
+		if hit_type != "":
+			return hit_type
 
 	return "grass"
 
@@ -826,82 +692,34 @@ func perform_sword_attack() -> void:
 	}
 	combo_index = (current_combo % combo_table.size()) + 1
 
-## Eksekusi Serangan Busur (Bow & Arrow) dengan 3 Animasi Taktis
+## Eksekusi Serangan Busur (Bow & Arrow)
 func perform_bow_attack() -> void:
-	var weapon_data: Dictionary = GameData.get_weapon_data()
-	# var current_combo = combo_index
-	var anim_name = "MC_SHOWBOW"
-	var duration = 0.5
-	var release_delay = 0.32
-	var lunge_force = 0.0
-	var dmg_mult = 1.0
-	var cooldown = 0.45
-
-	# match current_combo:
-	# 	1:
-	# 		# Combo 1: Standing Rapid Shot
-	# 		anim_name = "MC_ARCHERYSHOT"
-	# 		duration = 0.3
-	# 		release_delay = 0.32
-	# 		dmg_mult = 1.0
-	# 		lunge_force = 0.0
-	# 		cooldown = 0.45
-	# 	2:
-	# 		# Combo 2: Tactical Disengage Shot (Langkah/lompat mundur)
-	# 		anim_name = "MC_BACKWARD"
-	# 		duration = 0.95
-	# 		release_delay = 0.40
-	# 		dmg_mult = 1.3
-	# 		lunge_force = -5.0 # Dorong ke belakang
-	# 		cooldown = 0.50
-	# 	3:
-	# 		# Combo 3: Advancing Power Shot (Melangkah maju agresif)
-	# 		anim_name = "MC_FORWARDBOW"
-	# 		duration = 0.90
-	# 		release_delay = 0.38
-	# 		dmg_mult = 1.8
-	# 		lunge_force = 5.5 # Dorong ke depan
-	# 		cooldown = 0.55
-
-	if is_attacking == true:
-		print("[Player] sedang menyerang, tidak bisa menumpuk")
+	if is_attacking:
 		return
 
+	var weapon_data: Dictionary = GameData.get_weapon_data()
 	is_attacking = true
-	attack_timer = duration
-	attack_cooldown_timer = cooldown
+	attack_timer = 0.5
+	attack_cooldown_timer = 0.45
 	combo_reset_timer = 1.1
 
 	if visuals:
 		var aim_dir: Vector3 = _get_aim_direction(global_position)
 		visuals.rotation.y = atan2(-aim_dir.x, -aim_dir.z) - rotation.y + deg_to_rad(-90.0)
 	
-	if anim_player and anim_player.has_animation(anim_name):
-		anim_player.play(anim_name, 0.08, 2)
+	if anim_player and anim_player.has_animation("MC_SHOWBOW"):
+		anim_player.play("MC_SHOWBOW", 0.08, 2)
 
-	# Mainkan audio busur ditarik jika disiapkan
-	if bow_draw_player and is_instance_valid(bow_draw_player):
-		bow_draw_player.queue_free()
+	_stop_bow_draw()
 	bow_draw_player = _play_bow_audio("draw", weapon_data)
 
-	# Terapkan dorongan gerak
-	var forward_dir = - global_transform.basis.z
-	velocity += forward_dir * lunge_force
-
-	# Jadwalkan rilis panah sesuai timing tarikan busur
-	var calculated_damage = base_attack_power * dmg_mult
-	get_tree().create_timer(release_delay, false).timeout.connect(
-		func(): _fire_arrow(calculated_damage, 1, weapon_data)
+	var calculated_damage = base_attack_power
+	get_tree().create_timer(0.32, false).timeout.connect(
+		func(): _fire_arrow(calculated_damage, weapon_data)
 	)
 
-	# Majukan kombo busur (1 -> 2 -> 3 -> 1)
-	# combo_index = (combo_index % 3) + 1
-
-func _fire_arrow(dmg: float, combo_step: int, weapon_data: Dictionary) -> void:
-	if bow_draw_player and is_instance_valid(bow_draw_player):
-		bow_draw_player.stop()
-		bow_draw_player.queue_free()
-		bow_draw_player = null
+func _fire_arrow(dmg: float, weapon_data: Dictionary) -> void:
+	_stop_bow_draw()
 
 	if is_dead or not is_inside_tree():
 		return
@@ -932,12 +750,10 @@ func _fire_arrow(dmg: float, combo_step: int, weapon_data: Dictionary) -> void:
 		parent_scene = get_tree().current_scene
 	parent_scene.add_child(arrow)
 
-	var knockback = 7.0 if combo_step < 3 else 12.0
 	if arrow.has_method("setup"):
-		arrow.setup(spawn_pos, shoot_dir, dmg, knockback, arrow_col, sfx_fly, sfx_hit, weapon_data)
+		arrow.setup(spawn_pos, shoot_dir, dmg, 7.0, arrow_col, sfx_fly, sfx_hit, weapon_data)
 
-	shake_intensity = 0.05 if combo_step < 3 else 0.1
-	# print("[Player] Panah Combo %d ditembakkan! Damage: %d" % [combo_step, int(dmg)])
+	shake_intensity = 0.05
 
 ## Eksekusi Tembakan Acid Mist Musket (Gun)
 func perform_gun_attack(is_charged: bool = false) -> void:
@@ -948,43 +764,12 @@ func perform_gun_attack(is_charged: bool = false) -> void:
 		return
 
 	var weapon_data: Dictionary = GameData.get_weapon_data()
-	var anim_name: String = "MC_GUNSHOOT"
-	var anim_speed: float = 1.75
-	var duration: float = 0.55
-	var release_delay: float = 0.22
-	var lunge_force: float = -1.2
-	var dmg_mult: float = 1.15
-	var cooldown: float = 0.42
-
-	if is_charged:
-		anim_name = "MC_GUNCHARGEDSHOT"
-		anim_speed = 1.6
-		duration = 0.90
-		release_delay = 0.34
-		lunge_force = -3.2
-		dmg_mult = 2.15
-		cooldown = 0.75
-	else:
-		var moving_forward := Input.is_action_pressed("move_forward")
-		var moving_backward := Input.is_action_pressed("move_backward")
-		if moving_backward:
-			anim_name = "MC_GUNBACKWARDSHOOT"
-			anim_speed = 1.65
-			duration = 0.65
-			release_delay = 0.26
-			lunge_force = -4.2
-			cooldown = 0.48
-		elif moving_forward:
-			anim_name = "MC_GUNFORWARDSHOOT"
-			anim_speed = 1.65
-			duration = 0.60
-			release_delay = 0.24
-			lunge_force = 3.2
-			cooldown = 0.45
+	var shot_key := "charged" if is_charged else ("back" if Input.is_action_pressed("move_backward") else ("fwd" if Input.is_action_pressed("move_forward") else "idle"))
+	var shot: Dictionary = GUN_SHOTS[shot_key]
 
 	is_attacking = true
-	attack_timer = duration
-	attack_cooldown_timer = cooldown
+	attack_timer = float(shot["dur"])
+	attack_cooldown_timer = float(shot["cd"])
 	gun_ammo = max(0, gun_ammo - 1)
 	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
 
@@ -992,14 +777,14 @@ func perform_gun_attack(is_charged: bool = false) -> void:
 		var aim_dir: Vector3 = _get_aim_direction(global_position)
 		visuals.rotation.y = atan2(-aim_dir.x, -aim_dir.z) - rotation.y
 
-	if anim_player and anim_player.has_animation(anim_name):
-		anim_player.play(anim_name, 0.08, anim_speed)
+	if anim_player and anim_player.has_animation(shot["anim"]):
+		anim_player.play(shot["anim"], 0.08, float(shot["speed"]))
 
 	var forward_dir = -global_transform.basis.z
-	velocity += forward_dir * lunge_force
+	velocity += forward_dir * float(shot["lunge"])
 
-	var calculated_damage = base_attack_power * dmg_mult
-	get_tree().create_timer(release_delay, false).timeout.connect(
+	var calculated_damage = base_attack_power * float(shot["dmg"])
+	get_tree().create_timer(float(shot["delay"]), false).timeout.connect(
 		func(): _fire_acid_projectile(calculated_damage, is_charged, weapon_data)
 	)
 
@@ -1120,43 +905,18 @@ func _load_audio_stream(path: String) -> AudioStream:
 		return load(path) as AudioStream
 	return null
 
-func _get_sound_speed(weapon_data: Dictionary, sound_key: String) -> float:
-	var speeds = weapon_data.get("sound_speeds", [])
-	if speeds is Dictionary:
-		return float(speeds.get(sound_key, 1.0))
-	if speeds is Array and not speeds.is_empty():
-		var key_map := {"draw": 0, "release": 1, "fly": 2, "hit": 3}
-		var idx: int = key_map.get(sound_key, 0)
-		if idx < speeds.size():
-			return float(speeds[idx])
-		return float(speeds[0])
-	return 1.0
-
 func _play_bow_audio(sound_key: String, weapon_data: Dictionary, pos: Vector3 = Vector3.ZERO) -> AudioStreamPlayer3D:
 	var sfx_dict: Dictionary = weapon_data.get("bow_sounds", {})
-	var path: String = sfx_dict.get(sound_key, "")
-	var stream = _load_audio_stream(path)
-	if stream:
-		var target_pos = global_position if pos == Vector3.ZERO else pos
-		var speed = _get_sound_speed(weapon_data, sound_key)
-		return _play_sfx_3d(stream, target_pos, speed)
-	return null
+	var stream := _load_audio_stream(sfx_dict.get(sound_key, ""))
+	if not stream:
+		return null
+	var speeds: Array = weapon_data.get("sound_speeds", [])
+	var idx: int = {"draw": 0, "release": 1, "fly": 2, "hit": 3}.get(sound_key, 0)
+	var speed: float = float(speeds[idx]) if idx < speeds.size() else (float(speeds[0]) if not speeds.is_empty() else 1.0)
+	return _play_sfx_3d(stream, global_position if pos == Vector3.ZERO else pos, speed)
 
 func _play_sfx_3d(stream: AudioStream, pos: Vector3, pitch: float = 1.0) -> AudioStreamPlayer3D:
-	if not stream or not is_inside_tree():
-		return null
-	var parent_node = get_parent()
-	if not parent_node:
-		return null
-	var audio_player = AudioStreamPlayer3D.new()
-	audio_player.stream = stream
-	audio_player.bus = "Master"
-	audio_player.pitch_scale = pitch
-	parent_node.add_child(audio_player)
-	audio_player.global_position = pos
-	audio_player.play()
-	audio_player.finished.connect(audio_player.queue_free)
-	return audio_player
+	return GameData.play_sfx_3d(get_parent(), stream, pos, pitch)
 
 func perform_parry() -> void:
 	if is_gun_equipped:
@@ -1260,44 +1020,10 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool 
 		print("[Player] Ayunan Combo %d!" % combo_step)
 
 func _spawn_hit_spark(pos: Vector3, col: Color = Color(0.2, 0.85, 1.0)) -> void:
-	var parent_node = get_parent()
-	if not parent_node:
-		return
-		
-	var spark = CPUParticles3D.new()
-	parent_node.add_child(spark)
-	spark.global_position = pos
-	spark.emitting = true
-	spark.one_shot = true
-	spark.explosiveness = 0.95
-	spark.lifetime = 0.35
-	spark.amount = 14
-	spark.spread = 180.0
-	spark.gravity = Vector3(0, -4.0, 0)
-	spark.initial_velocity_min = 2.0
-	spark.initial_velocity_max = 5.0
-	
-	var mat = StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = 3.0
-	
-	var sphere = SphereMesh.new()
-	sphere.radius = 0.04
-	sphere.height = 0.08
-	sphere.material = mat
-	spark.mesh = sphere
-	
-	# Auto free after particles
-	get_tree().create_timer(0.4, false).timeout.connect(spark.queue_free)
+	GameData.spawn_spark_burst(get_parent(), pos, col)
 
 func respawn() -> void:
-	if bow_draw_player and is_instance_valid(bow_draw_player):
-		bow_draw_player.stop()
-		bow_draw_player.queue_free()
-		bow_draw_player = null
+	_stop_bow_draw()
 
 	global_position = spawn_position
 	velocity = Vector3.ZERO
@@ -1325,14 +1051,12 @@ func respawn() -> void:
 	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
 	gun_reload_state_changed.emit(false, 0.0)
 	_update_heartbeat_audio()
-	# _update_hud_hp()
 
 func heal(amount: float) -> void:
 	current_health = min(max_health, current_health + amount)
 	print("[Player] Menyembuhkan HP! HP tersisa: ", current_health)
 	health_changed.emit(current_health, max_health)
 	_update_heartbeat_audio()
-	# _update_hud_hp()
 
 func take_damage(amount: float) -> void:
 	if is_dead or is_dodging:
@@ -1358,7 +1082,6 @@ func take_damage(amount: float) -> void:
 	damaged.emit(amount)
 	health_changed.emit(current_health, max_health)
 	_update_heartbeat_audio()
-	# _update_hud_hp()
 	if current_health <= 0.0:
 		is_dead = true
 		is_reloading = false
@@ -1422,7 +1145,6 @@ func perform_dodge() -> void:
 	is_dodging = true
 	dodge_timer = dodge_duration
 	dodge_cooldown_timer = dodge_cooldown
-	dodge_used.emit(dodge_cooldown)
 
 	velocity.x = _dodge_dir.x * dodge_speed
 	velocity.z = _dodge_dir.z * dodge_speed
@@ -1489,9 +1211,3 @@ func capture_mouse() -> void:
 func release_mouse() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 	mouse_captured = false
-
-func toggle_mouse_capture() -> void:
-	if mouse_captured:
-		release_mouse()
-	else:
-		capture_mouse()
