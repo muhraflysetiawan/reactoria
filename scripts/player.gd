@@ -123,6 +123,7 @@ var _pending_hit_data: Dictionary = {}
 var is_aiming: bool = false
 var _base_zoom: float = 4.5
 var _base_fov: float = 75.0
+var _intro_zoom_offset: float = 1.8
 
 # Camera shake
 var shake_intensity: float = 0.0
@@ -172,6 +173,7 @@ func _ready() -> void:
 	if spring_arm:
 		spring_arm.position = shoulder_offset
 		_base_zoom = spring_arm.spring_length
+		spring_arm.spring_length = _base_zoom + _intro_zoom_offset
 	if camera:
 		_base_fov = camera.fov
 	
@@ -417,7 +419,12 @@ func _physics_process(delta: float) -> void:
 		var target_fov: float = bow_ads_fov if is_aiming else _base_fov
 		camera.fov = lerp(camera.fov, target_fov, 12.0 * delta)
 	if spring_arm:
-		var target_zoom: float = minf(_base_zoom, bow_ads_zoom) if is_aiming else _base_zoom
+		if _intro_zoom_offset > 0.001:
+			var decay_speed := 12.0 if is_aiming else 4.5
+			_intro_zoom_offset = lerpf(_intro_zoom_offset, 0.0, decay_speed * delta)
+			if _intro_zoom_offset < 0.01:
+				_intro_zoom_offset = 0.0
+		var target_zoom: float = (minf(_base_zoom, bow_ads_zoom) if is_aiming else _base_zoom) + _intro_zoom_offset
 		spring_arm.spring_length = lerp(spring_arm.spring_length, target_zoom, 12.0 * delta)
 
 	# Track locked target cleanly

@@ -28,6 +28,7 @@ var _sfx_click_player: AudioStreamPlayer
 
 
 func _ready() -> void:
+	GameData.ensure_menu_bgm_playing()
 	var sfx := GameData.attach_ui_sfx(self)
 	_sfx_hover_player = sfx[0]
 	_sfx_click_player = sfx[1]
@@ -44,11 +45,6 @@ func _ready() -> void:
 	)
 	campaign_button.call_deferred("grab_focus")
 
-	# Fade-in animation on menu load
-	modulate.a = 0.0
-	var fade := create_tween()
-	fade.tween_property(self, "modulate:a", 1.0, 0.6).set_ease(Tween.EASE_OUT)
-
 	# Animasi kemunculan tombol yang diatur secara bertahap
 	var slots: Array[Control] = [campaign_slot, creative_slot, setting_slot]
 	for i in slots.size():
@@ -56,10 +52,10 @@ func _ready() -> void:
 		slot.modulate.a = 0.0
 		slot.position.x -= 40.0
 		var t := create_tween().set_parallel(true)
-		t.tween_property(slot, "modulate:a", 1.0, 0.4) \
-			.set_delay(0.3 + i * 0.12).set_ease(Tween.EASE_OUT)
-		t.tween_property(slot, "position:x", slot.position.x + 40.0, 0.4) \
-			.set_delay(0.3 + i * 0.12).set_ease(Tween.EASE_OUT) \
+		t.tween_property(slot, "modulate:a", 1.0, 0.35) \
+			.set_delay(0.06 + i * 0.10).set_ease(Tween.EASE_OUT)
+		t.tween_property(slot, "position:x", slot.position.x + 40.0, 0.35) \
+			.set_delay(0.06 + i * 0.10).set_ease(Tween.EASE_OUT) \
 			.set_trans(Tween.TRANS_BACK)
 
 
@@ -67,7 +63,7 @@ func _ready() -> void:
 
 func _on_campaign_pressed() -> void:
 	_sfx_click_player.play()
-	GameData.fade_to_scene(self, CAMPAIGN_SCENE)
+	GameData.fade_to_scene(self, CAMPAIGN_SCENE, 0.30, "fade")
 
 func _on_setting_pressed() -> void:
 	_sfx_click_player.play()

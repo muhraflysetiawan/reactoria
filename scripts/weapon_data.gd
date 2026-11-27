@@ -5,6 +5,21 @@ const SAVE_PATH := "user://campaign_save.cfg"
 const STARTER_ELEMENTS: Array[String] = ["H", "O", "Mg", "C"]
 const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
 const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
+const MENU_BGM := preload("res://assets/audio/main-menu/main-menu.mp3")
+const TRANSITION_SHADER := preload("res://shaders/scene_transition.gdshader")
+const UI_FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
+const UI_FONT_MEDIUM := preload("res://assets/fonts/Cinzel-Medium.ttf")
+
+const STYLE_MODES: Dictionary = {
+	"fade": 0,
+	"wipe": 1,
+	"portal": 2,
+}
+const STYLE_EDGE_COLORS: Dictionary = {
+	"fade": Color(0.55, 0.50, 0.40, 0.80),
+	"wipe": Color(0.55, 0.50, 0.40, 0.95),
+	"portal": Color(0.40, 0.72, 0.65, 1.0),
+}
 
 # Loadout 2-slot dan ID senjata aktif dari Combine Screen
 var loadout_weapons: Array[String] = ["h2o_sword", ""]
@@ -26,6 +41,18 @@ var highest_unlocked_stage: int = 0
 var cleared_stages: Dictionary = {}
 var stage_best_times: Dictionary = {}
 var unlocked_elements: Array[String] = ["H", "O", "Mg", "C"]
+var persistence_enabled: bool = true
+var save_path: String = SAVE_PATH
+var last_unlocked_stage_for_anim: int = -1
+
+var _is_transitioning: bool = false
+var _transition_layer: CanvasLayer = null
+var _transition_rect: ColorRect = null
+var _banner_box: VBoxContainer = null
+var _banner_title: Label = null
+var _banner_sub: Label = null
+var _menu_bgm: AudioStreamPlayer = null
+var _bgm_tween: Tween = null
 
 
 func _ready() -> void:
@@ -515,6 +542,7 @@ func complete_current_stage(clear_time_sec: float) -> Dictionary:
 	if next_idx < CAMPAIGN_STAGES.size() and next_idx > highest_unlocked_stage:
 		highest_unlocked_stage = next_idx
 		newly_unlocked_stage = next_idx
+		last_unlocked_stage_for_anim = newly_unlocked_stage
 
 	var newly_unlocked_elements: Array[String] = []
 	for el: String in stage.get("unlock_elements", []):
@@ -550,20 +578,22 @@ func reset_campaign_progress() -> void:
 
 
 func save_campaign_progress() -> void:
+	if not persistence_enabled:
+		return
 	var cfg := ConfigFile.new()
 	cfg.set_value("campaign", "highest_unlocked_stage", highest_unlocked_stage)
 	cfg.set_value("campaign", "cleared_stages", cleared_stages.duplicate())
 	cfg.set_value("campaign", "stage_best_times", stage_best_times.duplicate())
 	cfg.set_value("campaign", "unlocked_elements", unlocked_elements.duplicate())
-	cfg.save(SAVE_PATH)
+	cfg.save(save_path)
 
 
 func load_campaign_progress() -> void:
 	_reset_progress_memory()
-	if not FileAccess.file_exists(SAVE_PATH):
+	if not persistence_enabled or not FileAccess.file_exists(save_path):
 		return
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) != OK:
+	if cfg.load(save_path) != OK:
 		return
 	highest_unlocked_stage = clampi(int(cfg.get_value("campaign", "highest_unlocked_stage", 0)), 0, CAMPAIGN_STAGES.size() - 1)
 	var loaded_cleared = cfg.get_value("campaign", "cleared_stages", {})
@@ -632,11 +662,190 @@ func _animate_button_hover(frame: ColorRect, target: float) -> void:
 	frame.set_meta("_hover_tw", t)
 
 
-func fade_to_scene(screen: CanvasItem, scene_path: String, duration: float = 0.35) -> void:
-	screen.set_process_input(false)
-	var t := screen.create_tween()
-	t.tween_property(screen, "modulate:a", 0.0, duration).set_ease(Tween.EASE_IN)
-	t.tween_callback(func(): screen.get_tree().change_scene_to_file(scene_path))
+func is_transitioning() -> bool:
+	return _is_transitioning
+
+
+func consume_last_unlocked_stage_anim() -> int:
+	var idx := last_unlocked_stage_for_anim
+	last_unlocked_stage_for_anim = -1
+	return idx
+
+
+func ensure_menu_bgm_playing() -> void:
+	if _menu_bgm == null or not is_instance_valid(_menu_bgm):
+		_menu_bgm = AudioStreamPlayer.new()
+		_menu_bgm.name = "MenuBGMPlayer"
+		_menu_bgm.bus = "Master"
+		_menu_bgm.process_mode = Node.PROCESS_MODE_ALWAYS
+		var stream_copy := MENU_BGM.duplicate()
+		if stream_copy is AudioStreamMP3:
+			stream_copy.loop = true
+		_menu_bgm.stream = stream_copy
+		add_child(_menu_bgm)
+
+	if _bgm_tween and _bgm_tween.is_running():
+		_bgm_tween.kill()
+
+	if not _menu_bgm.playing:
+		_menu_bgm.volume_db = -18.0
+		_menu_bgm.play()
+		_bgm_tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_bgm_tween.tween_property(_menu_bgm, "volume_db", 0.0, 0.45).set_ease(Tween.EASE_OUT)
+	elif _menu_bgm.volume_db < -1.0:
+		_bgm_tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+		_bgm_tween.tween_property(_menu_bgm, "volume_db", 0.0, 0.30).set_ease(Tween.EASE_OUT)
+
+
+func fade_out_menu_bgm(duration: float = 0.35) -> void:
+	if _menu_bgm == null or not is_instance_valid(_menu_bgm) or not _menu_bgm.playing:
+		return
+	if _bgm_tween and _bgm_tween.is_running():
+		_bgm_tween.kill()
+	_bgm_tween = create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	_bgm_tween.tween_property(_menu_bgm, "volume_db", -30.0, maxf(0.1, duration)).set_ease(Tween.EASE_IN)
+	_bgm_tween.tween_callback(func():
+		if is_instance_valid(_menu_bgm):
+			_menu_bgm.stop()
+	)
+
+
+func _ensure_transition_overlay() -> void:
+	if _transition_layer != null and is_instance_valid(_transition_layer):
+		return
+	_transition_layer = CanvasLayer.new()
+	_transition_layer.name = "SceneTransitionLayer"
+	_transition_layer.layer = 128
+	_transition_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_transition_layer.visible = false
+	add_child(_transition_layer)
+
+	_transition_rect = ColorRect.new()
+	_transition_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_transition_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var mat := ShaderMaterial.new()
+	mat.shader = TRANSITION_SHADER
+	mat.set_shader_parameter("bg_color", Color(0.078, 0.078, 0.11, 1.0))
+	mat.set_shader_parameter("edge_color", Color(0.40, 0.72, 0.65, 1.0))
+	mat.set_shader_parameter("progress", 0.0)
+	mat.set_shader_parameter("mode", 0)
+	_transition_rect.material = mat
+	_transition_layer.add_child(_transition_rect)
+
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_transition_layer.add_child(center)
+
+	_banner_box = VBoxContainer.new()
+	_banner_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_banner_box.modulate.a = 0.0
+	_banner_box.add_theme_constant_override("separation", 6)
+	center.add_child(_banner_box)
+
+	_banner_title = Label.new()
+	_banner_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_title.add_theme_font_override("font", UI_FONT_BOLD)
+	_banner_title.add_theme_font_size_override("font_size", 28)
+	_banner_title.add_theme_color_override("font_color", Color(0.95, 0.92, 0.85, 1.0))
+	_banner_box.add_child(_banner_title)
+
+	_banner_sub = Label.new()
+	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_sub.add_theme_font_override("font", UI_FONT_MEDIUM)
+	_banner_sub.add_theme_font_size_override("font_size", 15)
+	_banner_sub.add_theme_color_override("font_color", Color(0.40, 0.72, 0.65, 1.0))
+	_banner_box.add_child(_banner_sub)
+
+
+func fade_to_scene(screen: CanvasItem, scene_path: String, duration: float = 0.35, style: String = "fade", banner_title: String = "", banner_subtitle: String = "") -> void:
+	if _is_transitioning:
+		return
+	if screen and is_instance_valid(screen):
+		screen.set_process_input(false)
+	if scene_path == "res://scenes/main.tscn":
+		fade_out_menu_bgm(duration * 0.85)
+	_run_transition_sequence(func(): get_tree().change_scene_to_file(scene_path), style, duration, banner_title, banner_subtitle)
+
+
+func reload_scene_with_transition(duration: float = 0.30, style: String = "fade", banner_title: String = "", banner_subtitle: String = "") -> void:
+	if _is_transitioning:
+		return
+	_run_transition_sequence(func(): get_tree().reload_current_scene(), style, duration, banner_title, banner_subtitle)
+
+
+func _run_transition_sequence(swap_cb: Callable, style: String, duration: float, banner_title: String, banner_subtitle: String) -> void:
+	_is_transitioning = true
+	_ensure_transition_overlay()
+
+	var vp := get_viewport()
+	var vp_size := vp.get_visible_rect().size if vp else Vector2(1280.0, 720.0)
+	var mat := _transition_rect.material as ShaderMaterial
+	if mat:
+		mat.set_shader_parameter("mode", int(STYLE_MODES.get(style, 0)))
+		mat.set_shader_parameter("edge_color", STYLE_EDGE_COLORS.get(style, Color(0.55, 0.50, 0.40, 0.80)))
+		mat.set_shader_parameter("aspect", vp_size.x / maxf(1.0, vp_size.y))
+		mat.set_shader_parameter("progress", 0.0)
+
+	var has_banner := not banner_title.is_empty()
+	_banner_title.text = banner_title
+	_banner_sub.text = banner_subtitle
+	_banner_sub.visible = not banner_subtitle.is_empty()
+	_banner_box.modulate.a = 0.0
+	_banner_box.visible = has_banner
+
+	_transition_layer.visible = true
+	_transition_rect.mouse_filter = Control.MOUSE_FILTER_STOP
+
+	var close_dur := clampf(duration * 0.72, 0.16, 0.45)
+	var tw_close := _transition_layer.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel(true)
+	if mat:
+		tw_close.tween_method(func(v: float): mat.set_shader_parameter("progress", v), 0.0, 1.0, close_dur).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
+	if has_banner:
+		tw_close.tween_property(_banner_box, "modulate:a", 1.0, close_dur * 0.65).set_delay(close_dur * 0.35).set_ease(Tween.EASE_OUT)
+	await tw_close.finished
+
+	if not is_inside_tree():
+		_finish_transition_cleanup()
+		return
+
+	if has_banner:
+		await get_tree().create_timer(0.18, true).timeout
+	else:
+		await get_tree().process_frame
+
+	if not is_inside_tree():
+		_finish_transition_cleanup()
+		return
+
+	get_tree().paused = false
+	swap_cb.call()
+	await get_tree().process_frame
+	if is_inside_tree():
+		await get_tree().process_frame
+
+	if not is_inside_tree():
+		_finish_transition_cleanup()
+		return
+
+	var open_dur := clampf(duration * 0.85, 0.18, 0.50)
+	var tw_open := _transition_layer.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel(true)
+	if has_banner:
+		tw_open.tween_property(_banner_box, "modulate:a", 0.0, open_dur * 0.5).set_ease(Tween.EASE_IN)
+	if mat:
+		tw_open.tween_method(func(v: float): mat.set_shader_parameter("progress", v), 1.0, 0.0, open_dur).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	await tw_open.finished
+	_finish_transition_cleanup()
+
+
+func _finish_transition_cleanup() -> void:
+	if is_instance_valid(_transition_rect):
+		_transition_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	if is_instance_valid(_banner_box):
+		_banner_box.modulate.a = 0.0
+	if is_instance_valid(_transition_layer):
+		_transition_layer.visible = false
+	_is_transitioning = false
 
 
 func format_time(secs: float) -> String:

@@ -52,6 +52,29 @@ func _ready() -> void:
 
 	settings_panel.closed.connect(_on_settings_closed)
 	call_deferred("_bind_arena_entities")
+	call_deferred("_play_hud_entrance")
+
+
+func _play_hud_entrance() -> void:
+	if not is_inside_tree():
+		return
+	var hud_items: Array[CanvasItem] = []
+	var top_chip := status_label.get_parent() as CanvasItem
+	if top_chip:
+		hud_items.append(top_chip)
+	var hints_panel := get_node_or_null("CombatHintsPanel") as CanvasItem
+	if hints_panel:
+		hud_items.append(hints_panel)
+	var hud_layer := get_parent()
+	if hud_layer:
+		for sibling in ["HealthBarUI", "AmmoUI"]:
+			var node := hud_layer.get_node_or_null(sibling) as CanvasItem
+			if node:
+				hud_items.append(node)
+	for item in hud_items:
+		item.modulate.a = 0.0
+		var tw := create_tween()
+		tw.tween_property(item, "modulate:a", 1.0, 0.34).set_ease(Tween.EASE_OUT)
 
 
 func _bind_arena_entities() -> void:
@@ -422,9 +445,9 @@ func _advance_to_next_stage() -> void:
 	if next_idx >= 0 and next_idx < GameData.CAMPAIGN_STAGES.size():
 		GameData.current_stage_index = next_idx
 		GameData.sanitize_loadout_for_unlocks()
-		_go_to_scene(COMBINE_SCENE)
+		_go_to_scene(COMBINE_SCENE, "portal")
 	else:
-		_go_to_scene(CAMPAIGN_MAP_SCENE)
+		_go_to_scene(CAMPAIGN_MAP_SCENE, "wipe")
 
 
 func _show_modal(target_state: OverlayState, title_text: String, title_color: Color, summary_text: String, actions: Array[Dictionary]) -> void:
@@ -532,11 +555,18 @@ func _on_settings_closed() -> void:
 
 
 func _retry_arena() -> void:
-	get_tree().paused = false
-	get_tree().reload_current_scene()
+	var title := ""
+	var sub := ""
+	if GameData.is_campaign_mode():
+		var st := GameData.get_current_stage()
+		title = "STAGE %d - %s" % [int(st["stage_number"]), st["title"].to_upper()]
+		sub = st["enemy_summary"]
+	GameData.reload_scene_with_transition(0.28, "fade", title, sub)
 
 
-func _go_to_scene(scene_path: String) -> void:
-	get_tree().paused = false
+func _go_to_scene(scene_path: String, style: String = "") -> void:
+	var chosen_style := style
+	if chosen_style.is_empty():
+		chosen_style = "wipe" if scene_path in [COMBINE_SCENE, CAMPAIGN_MAP_SCENE] else "fade"
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	get_tree().change_scene_to_file(scene_path)
+	GameData.fade_to_scene(self, scene_path, 0.32, chosen_style)

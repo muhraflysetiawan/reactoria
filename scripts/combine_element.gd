@@ -66,8 +66,10 @@ var _loadout_slots: Array[String] = ["", ""]
 var _editing_slot: int = 0
 var _saved_current_recipe: bool = false
 var _stage_banner_label: Label = null
+var _rune_burst_speed: float = 0.0
 
 func _ready() -> void:
+	GameData.ensure_menu_bgm_playing()
 	var sfx := GameData.attach_ui_sfx(self)
 	_sfx_hover = sfx[0]
 	_sfx_click = sfx[1]
@@ -80,12 +82,34 @@ func _ready() -> void:
 		_loadout_slots[i] = GameData.get_slot_weapon_id(i)
 	_editing_slot = 0
 	save_slot_button.pressed.connect(_on_save_slot_pressed)
+	rune_circle_bg.resized.connect(func(): rune_circle_bg.pivot_offset = rune_circle_bg.size * 0.5)
 	_update_display()
+	call_deferred("_play_entrance")
 
-	# Fade in
-	modulate.a = 0.0
-	var t := create_tween()
-	t.tween_property(self, "modulate:a", 1.0, 0.4).set_ease(Tween.EASE_OUT)
+
+func _process(delta: float) -> void:
+	if is_instance_valid(rune_circle_bg):
+		rune_circle_bg.pivot_offset = rune_circle_bg.size * 0.5
+		var spin_rate := 0.14 if not matched_weapon.is_empty() else 0.0
+		if _rune_burst_speed > 0.01:
+			spin_rate = _rune_burst_speed
+			_rune_burst_speed = lerpf(_rune_burst_speed, 0.0, 5.0 * delta)
+		if spin_rate > 0.001:
+			rune_circle_bg.rotation = fmod(rune_circle_bg.rotation + spin_rate * delta, TAU)
+
+
+func _play_entrance() -> void:
+	if not is_inside_tree():
+		return
+	var delay_idx := 0
+	for node_name in ["LeftPanel", "CenterArea", "RightPanel"]:
+		var ctrl := get_node_or_null(node_name) as Control
+		if ctrl == null:
+			continue
+		ctrl.modulate.a = 0.0
+		var tw := create_tween()
+		tw.tween_property(ctrl, "modulate:a", 1.0, 0.24).set_delay(delay_idx * 0.05).set_ease(Tween.EASE_OUT)
+		delay_idx += 1
 
 
 func _build_stage_banner() -> void:
@@ -442,6 +466,7 @@ func _on_save_slot_pressed() -> void:
 	if matched_weapon.is_empty():
 		return
 	_sfx_click.play()
+	_rune_burst_speed = 3.0
 	_loadout_slots[_editing_slot] = matched_weapon["id"]
 	_saved_current_recipe = true
 	if _editing_slot == 0 and _loadout_slots[1].is_empty():
@@ -499,13 +524,24 @@ func _on_combine_pressed() -> void:
 	if _loadout_slots[0].is_empty():
 		return
 	_sfx_click.play()
+	_rune_burst_speed = 5.5
 	GameData.set_loadout(_loadout_slots[0], _loadout_slots[1])
-	GameData.fade_to_scene(self, ARENA_SCENE)
+	var banner_title := "ARENA REACTORIA"
+	var banner_sub := ""
+	if GameData.is_campaign_mode():
+		var st := GameData.get_current_stage()
+		banner_title = "STAGE %d - %s" % [int(st["stage_number"]), st["title"].to_upper()]
+		banner_sub = st["enemy_summary"]
+	else:
+		var w := GameData.get_weapon_by_id(_loadout_slots[0])
+		banner_sub = "%s (%s)" % [w.get("name", "Senjata"), w.get("formula", "")]
+	GameData.fade_to_scene(self, ARENA_SCENE, 0.36, "portal", banner_title, banner_sub)
 
 func _on_back_pressed() -> void:
 	_sfx_click.play()
 	var target := CAMPAIGN_MAP_SCENE if GameData.is_campaign_mode() else MENU_SCENE
-	GameData.fade_to_scene(self, target)
+	var style := "wipe" if GameData.is_campaign_mode() else "fade"
+	GameData.fade_to_scene(self, target, 0.30, style)
 
 func _on_reset_pressed() -> void:
 	_sfx_click.play()

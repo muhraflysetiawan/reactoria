@@ -4,7 +4,6 @@
 [ext_resource type="Script" uid="uid://dat3l8jxvk4u2" path="res://scripts/main_menu.gd" id="2_script"]
 [ext_resource type="Shader" uid="uid://denyby2cmx8d0" path="res://shaders/menu_button_frame.gdshader" id="3_shader"]
 [ext_resource type="FontFile" uid="uid://crof6r0ksey76" path="res://assets/fonts/Cinzel-Bold.ttf" id="4_8ln24"]
-[ext_resource type="AudioStream" uid="uid://c8rfgl4d3dl6" path="res://assets/audio/main-menu/main-menu.mp3" id="4_wu84c"]
 [ext_resource type="PackedScene" path="res://scenes/settings_panel.tscn" id="5_settings"]
 [ext_resource type="FontFile" uid="uid://boo7rhdm8yr20" path="res://assets/fonts/Cinzel-Medium.ttf" id="6_med"]
 
@@ -317,11 +316,6 @@ grow_vertical = 0
 theme_override_colors/font_color = Color(0.7, 0.65, 0.6, 0.5)
 theme_override_font_sizes/font_size = 12
 text = "v0.1 Beta"
-
-[node name="AudioStreamPlayer" type="AudioStreamPlayer" parent="." unique_id=644870942]
-stream = ExtResource("4_wu84c")
-autoplay = true
-parameters/looping = true
 
 [node name="SettingsPanel" parent="." instance=ExtResource("5_settings")]
 unique_name_in_owner = true

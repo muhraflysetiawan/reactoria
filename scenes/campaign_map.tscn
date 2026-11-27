@@ -9,10 +9,10 @@
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_1"]
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_panel"]
-content_margin_left = 18.0
-content_margin_top = 16.0
-content_margin_right = 18.0
-content_margin_bottom = 16.0
+content_margin_left = 14.0
+content_margin_top = 12.0
+content_margin_right = 14.0
+content_margin_bottom = 12.0
 bg_color = Color(0.078, 0.078, 0.11, 0.93)
 border_width_left = 2
 border_width_top = 2
@@ -41,10 +41,10 @@ corner_radius_bottom_right = 8
 corner_radius_bottom_left = 8
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_subcard"]
-content_margin_left = 12.0
-content_margin_top = 10.0
-content_margin_right = 12.0
-content_margin_bottom = 10.0
+content_margin_left = 10.0
+content_margin_top = 8.0
+content_margin_right = 10.0
+content_margin_bottom = 8.0
 bg_color = Color(0.05, 0.055, 0.08, 0.92)
 border_width_left = 1
 border_width_top = 1
@@ -90,7 +90,7 @@ corner_radius_bottom_left = 6
 
 [sub_resource type="ShaderMaterial" id="ShaderMat_enter"]
 shader = ExtResource("3_shader")
-shader_parameter/rect_size = Vector2(304, 50)
+shader_parameter/rect_size = Vector2(276, 46)
 shader_parameter/bg_color = Color(0.1, 0.1, 0.12, 0.88)
 shader_parameter/border_color = Color(0.55, 0.5, 0.4, 0.9)
 shader_parameter/accent_color = Color(0.4, 0.72, 0.65, 1)
@@ -206,129 +206,141 @@ text = "Reset Progres"
 
 [node name="BriefingPanel" type="PanelContainer" parent="."]
 unique_name_in_owner = true
+clip_contents = true
 layout_mode = 1
 anchors_preset = 9
 anchor_bottom = 1.0
-offset_left = 24.0
-offset_top = 86.0
-offset_right = 368.0
-offset_bottom = -24.0
-grow_vertical = 2
+offset_left = 20.0
+offset_top = 80.0
+offset_right = 324.0
+offset_bottom = -20.0
+grow_horizontal = 1
+grow_vertical = 1
 theme_override_styles/panel = SubResource("StyleBoxFlat_panel")
 
 [node name="BriefVBox" type="VBoxContainer" parent="BriefingPanel"]
 layout_mode = 2
-theme_override_constants/separation = 10
+theme_override_constants/separation = 8
 
-[node name="HeaderRow" type="HBoxContainer" parent="BriefingPanel/BriefVBox"]
+[node name="BriefScroll" type="ScrollContainer" parent="BriefingPanel/BriefVBox"]
+layout_mode = 2
+size_flags_vertical = 3
+follow_focus = true
+horizontal_scroll_mode = 0
+
+[node name="ScrollVBox" type="VBoxContainer" parent="BriefingPanel/BriefVBox/BriefScroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 7
+
+[node name="HeaderRow" type="HBoxContainer" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox"]
 layout_mode = 2
 
-[node name="StageKickerLabel" type="Label" parent="BriefingPanel/BriefVBox/HeaderRow"]
+[node name="StageKickerLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox/HeaderRow"]
 unique_name_in_owner = true
 layout_mode = 2
 size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.4, 0.72, 0.65, 1)
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "STAGE 1 / 6"
 
-[node name="StageStatusLabel" type="Label" parent="BriefingPanel/BriefVBox/HeaderRow"]
+[node name="StageStatusLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox/HeaderRow"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "TERBUKA"
 
-[node name="StageTitleLabel" type="Label" parent="BriefingPanel/BriefVBox"]
+[node name="StageTitleLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 22
+theme_override_font_sizes/font_size = 19
 text = "Gerbang Lembah"
 autowrap_mode = 2
 
-[node name="StageLocationLabel" type="Label" parent="BriefingPanel/BriefVBox"]
+[node name="StageLocationLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.75, 0.72, 0.68, 1)
 theme_override_fonts/font = ExtResource("5_med")
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "Lokasi: Jembatan Lembah Awal"
 autowrap_mode = 2
 
-[node name="StageEnemiesLabel" type="Label" parent="BriefingPanel/BriefVBox"]
+[node name="StageEnemiesLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
 theme_override_fonts/font = ExtResource("5_med")
-theme_override_font_sizes/font_size = 14
+theme_override_font_sizes/font_size = 13
 text = "Lawan: 1x Golem Tanah"
 autowrap_mode = 2
 
-[node name="HintCard" type="PanelContainer" parent="BriefingPanel/BriefVBox"]
+[node name="HintCard" type="PanelContainer" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox"]
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_subcard")
 
-[node name="HintVBox" type="VBoxContainer" parent="BriefingPanel/BriefVBox/HintCard"]
+[node name="HintVBox" type="VBoxContainer" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox/HintCard"]
 layout_mode = 2
-theme_override_constants/separation = 4
+theme_override_constants/separation = 3
 
-[node name="HintHeader" type="Label" parent="BriefingPanel/BriefVBox/HintCard/HintVBox"]
+[node name="HintHeader" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox/HintCard/HintVBox"]
 layout_mode = 2
 theme_override_colors/font_color = Color(0.4, 0.72, 0.65, 1)
 theme_override_fonts/font = ExtResource("4_bold")
-theme_override_font_sizes/font_size = 12
+theme_override_font_sizes/font_size = 11
 text = "CATATAN KIMIA"
 
-[node name="StageHintLabel" type="Label" parent="BriefingPanel/BriefVBox/HintCard/HintVBox"]
+[node name="StageHintLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox/HintCard/HintVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.92, 0.89, 0.83, 1)
 theme_override_fonts/font = ExtResource("5_med")
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "Gunakan kombo serta Parry."
 autowrap_mode = 2
 
-[node name="RewardCard" type="PanelContainer" parent="BriefingPanel/BriefVBox"]
+[node name="RewardCard" type="PanelContainer" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox"]
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_subcard")
 
-[node name="RewardVBox" type="VBoxContainer" parent="BriefingPanel/BriefVBox/RewardCard"]
+[node name="RewardVBox" type="VBoxContainer" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox/RewardCard"]
 layout_mode = 2
-theme_override_constants/separation = 4
+theme_override_constants/separation = 3
 
-[node name="StageRewardLabel" type="Label" parent="BriefingPanel/BriefVBox/RewardCard/RewardVBox"]
+[node name="StageRewardLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox/RewardCard/RewardVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
 theme_override_fonts/font = ExtResource("5_med")
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "Hadiah: Unsur Na"
 autowrap_mode = 2
 
-[node name="StageBestTimeLabel" type="Label" parent="BriefingPanel/BriefVBox/RewardCard/RewardVBox"]
+[node name="StageBestTimeLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox/RewardCard/RewardVBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.75, 0.72, 0.68, 1)
 theme_override_fonts/font = ExtResource("5_med")
-theme_override_font_sizes/font_size = 13
+theme_override_font_sizes/font_size = 12
 text = "Waktu Terbaik: --:--"
 
-[node name="NavHintLabel" type="Label" parent="BriefingPanel/BriefVBox"]
+[node name="NavHintLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox"]
 layout_mode = 2
-size_flags_vertical = 3
 theme_override_colors/font_color = Color(0.71, 0.68, 0.64, 1)
 theme_override_fonts/font = ExtResource("5_med")
-theme_override_font_sizes/font_size = 12
-text = "Pilih pin di peta (atau Panah Kiri/Kanan) lalu masuk ke peracikan senjata."
-vertical_alignment = 2
+theme_override_font_sizes/font_size = 11
+text = "Pilih pin di peta (Panah Kiri/Kanan) lalu masuk ke peracikan senjata."
 autowrap_mode = 2
 
 [node name="EnterSlot" type="Control" parent="BriefingPanel/BriefVBox"]
-custom_minimum_size = Vector2(304, 50)
+custom_minimum_size = Vector2(260, 46)
 layout_mode = 2
+size_flags_horizontal = 3
 
 [node name="EnterFrame" type="ColorRect" parent="BriefingPanel/BriefVBox/EnterSlot"]
 unique_name_in_owner = true
