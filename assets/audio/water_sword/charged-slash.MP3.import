@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://ceu0fej5shmfx"
-path="res://.godot/imported/charged-slash.MP3-557b25a9233fc0142073a3537c4f7e8b.mp3str"
+uid="uid://t72qis7w8unn"
+path="res://.godot/imported/charged-slash.mp3-b2b4afa8a697d7a6baef1f30e01b7a19.mp3str"
 
 [deps]
 
-source_file="res://assets/audio/water_sword/charged-slash.MP3"
-dest_files=["res://.godot/imported/charged-slash.MP3-557b25a9233fc0142073a3537c4f7e8b.mp3str"]
+source_file="res://assets/audio/water_sword/charged-slash.mp3"
+dest_files=["res://.godot/imported/charged-slash.mp3-b2b4afa8a697d7a6baef1f30e01b7a19.mp3str"]
 
 [params]
 

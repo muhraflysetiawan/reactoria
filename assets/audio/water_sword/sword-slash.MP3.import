@@ -2,13 +2,13 @@
 
 importer="mp3"
 type="AudioStreamMP3"
-uid="uid://calio6lytqnnt"
-path="res://.godot/imported/sword-slash.MP3-a02fb1c534282ab06ad3c27c0f2fa7c4.mp3str"
+uid="uid://cu8f6xf8d652b"
+path="res://.godot/imported/sword-slash.mp3-566342f158513e8c018d0bd1c540cd5a.mp3str"
 
 [deps]
 
-source_file="res://assets/audio/water_sword/sword-slash.MP3"
-dest_files=["res://.godot/imported/sword-slash.MP3-a02fb1c534282ab06ad3c27c0f2fa7c4.mp3str"]
+source_file="res://assets/audio/water_sword/sword-slash.mp3"
+dest_files=["res://.godot/imported/sword-slash.mp3-566342f158513e8c018d0bd1c540cd5a.mp3str"]
 
 [params]
 

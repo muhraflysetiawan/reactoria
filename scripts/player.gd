@@ -56,6 +56,7 @@ const DEFAULT_GRIP := {"pos": Vector3(-1.0, 11.5, 1.0), "rot": Vector3(0, 190, 0
 const WEAPON_GRIPS: Dictionary = {
 	"sword": {"pos": Vector3.ZERO, "rot": Vector3(0, 190, 0), "scale": Vector3(100, 100, 100)},
 	"bow": {"pos": Vector3.ZERO, "rot": Vector3(0, 90, 0), "scale": Vector3(100, 100, 100)},
+	"spear": {"pos": Vector3(-1.66, 8.86, -0.36), "rot": Vector3(64.84, -44.66, -134.74), "scale": Vector3(100, 100, 100)},
 }
 
 const MELEE_COMBOS: Dictionary = {
