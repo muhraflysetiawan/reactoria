@@ -1,0 +1,9 @@
+# Prompt 1
+Animate a 3D humanoid character holding a long spear with both hands in a combat stance. Create a fast, powerful forward thrusting attack animation. Keyframes: Frame 1-10: Character pulls the spear back slightly while stepping back with the dominant foot to build tension (anticipation). Frame 11-18: Character lunges forward aggressively, extending the back arm completely while sliding the spear shaft through the loose front hand for maximum reach. Frame 19-30: Brief hold at full extension, then smoothly retract the spear and step back into the initial guard stance. Include subtle torso rotation, hip drive, and weight transfer.
+
+# Prompt 2
+Generate a 3D character animation of a wide horizontal sweeping attack with a spear held in two hands. Keyframes: Frame 1-12: Character twists their torso to the right, raising the spear tip slightly for wind-up. Frame 13-22: Explosive torso rotation to the left, swinging the spear in a wide 180-degree horizontal arc at chest height, pivoting on the front foot. Frame 23-35: Follow-through motion where the spear slows down naturally, and the character regains balance back into a defensive ready stance. Emphasize secondary motion on the shoulders and dynamic hip rotation.
+
+# Prompt 3
+Create a dynamic 3D combat animation of a character performing a jumping downward spear thrust. Keyframes: Frame 1-8: Deep crouch anticipation, holding the spear tightly with both hands angled upward. Frame 9-18: Character leaps high into the air, raising the spear overhead with both arms extended. Frame 19-24: Character slams down to the ground, driving the spear tip forcefully straight down into the floor in front of them, landing in a low kneeling lunge. Frame 25-40: Character pulls the spear up from the ground and stands back up into a battle-ready pose.
+
