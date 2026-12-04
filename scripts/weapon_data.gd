@@ -6,9 +6,13 @@ const STARTER_ELEMENTS: Array[String] = ["H", "O", "Mg", "C"]
 const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
 const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
 const MENU_BGM := preload("res://assets/audio/main-menu/main-menu.mp3")
+const SFX_TRANS_WIPE := preload("res://assets/audio/sword_swing1.wav")
+const SFX_TRANS_PORTAL := preload("res://assets/audio/water_sword/charged-slash.mp3")
 const TRANSITION_SHADER := preload("res://shaders/scene_transition.gdshader")
 const UI_FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
 const UI_FONT_MEDIUM := preload("res://assets/fonts/Cinzel-Medium.ttf")
+
+signal transition_revealing
 
 const STYLE_MODES: Dictionary = {
 	"fade": 0,
@@ -46,6 +50,7 @@ var save_path: String = SAVE_PATH
 var last_unlocked_stage_for_anim: int = -1
 
 var _is_transitioning: bool = false
+var _is_revealing: bool = false
 var _transition_layer: CanvasLayer = null
 var _transition_rect: ColorRect = null
 var _banner_box: VBoxContainer = null
@@ -53,6 +58,7 @@ var _banner_title: Label = null
 var _banner_sub: Label = null
 var _menu_bgm: AudioStreamPlayer = null
 var _bgm_tween: Tween = null
+var _trans_sfx: AudioStreamPlayer = null
 
 
 func _ready() -> void:
@@ -666,6 +672,38 @@ func is_transitioning() -> bool:
 	return _is_transitioning
 
 
+func on_next_reveal(host: Node, callback: Callable) -> void:
+	if not _is_transitioning or _is_revealing:
+		callback.call()
+		return
+	transition_revealing.connect(func():
+		if is_instance_valid(host) and host.is_inside_tree():
+			callback.call()
+	, CONNECT_ONE_SHOT)
+
+
+func _play_transition_sfx(style: String) -> void:
+	if _trans_sfx == null or not is_instance_valid(_trans_sfx):
+		_trans_sfx = AudioStreamPlayer.new()
+		_trans_sfx.name = "TransitionSFXPlayer"
+		_trans_sfx.bus = "Master"
+		_trans_sfx.process_mode = Node.PROCESS_MODE_ALWAYS
+		add_child(_trans_sfx)
+	if style == "portal":
+		_trans_sfx.stream = SFX_TRANS_PORTAL
+		_trans_sfx.pitch_scale = 1.15
+		_trans_sfx.volume_db = -14.0
+	elif style == "wipe":
+		_trans_sfx.stream = SFX_TRANS_WIPE
+		_trans_sfx.pitch_scale = 0.88
+		_trans_sfx.volume_db = -16.0
+	else:
+		_trans_sfx.stream = SFX_TRANS_WIPE
+		_trans_sfx.pitch_scale = 0.72
+		_trans_sfx.volume_db = -20.0
+	_trans_sfx.play()
+
+
 func consume_last_unlocked_stage_anim() -> int:
 	var idx := last_unlocked_stage_for_anim
 	last_unlocked_stage_for_anim = -1
@@ -758,17 +796,17 @@ func _ensure_transition_overlay() -> void:
 	_banner_box.add_child(_banner_sub)
 
 
-func fade_to_scene(screen: CanvasItem, scene_path: String, duration: float = 0.35, style: String = "fade", banner_title: String = "", banner_subtitle: String = "") -> void:
+func fade_to_scene(screen: CanvasItem, scene_path: String, duration: float = 0.44, style: String = "fade", banner_title: String = "", banner_subtitle: String = "") -> void:
 	if _is_transitioning:
 		return
 	if screen and is_instance_valid(screen):
 		screen.set_process_input(false)
 	if scene_path == "res://scenes/main.tscn":
-		fade_out_menu_bgm(duration * 0.85)
+		fade_out_menu_bgm(duration * 0.90)
 	_run_transition_sequence(func(): get_tree().change_scene_to_file(scene_path), style, duration, banner_title, banner_subtitle)
 
 
-func reload_scene_with_transition(duration: float = 0.30, style: String = "fade", banner_title: String = "", banner_subtitle: String = "") -> void:
+func reload_scene_with_transition(duration: float = 0.38, style: String = "fade", banner_title: String = "", banner_subtitle: String = "") -> void:
 	if _is_transitioning:
 		return
 	_run_transition_sequence(func(): get_tree().reload_current_scene(), style, duration, banner_title, banner_subtitle)
@@ -776,7 +814,9 @@ func reload_scene_with_transition(duration: float = 0.30, style: String = "fade"
 
 func _run_transition_sequence(swap_cb: Callable, style: String, duration: float, banner_title: String, banner_subtitle: String) -> void:
 	_is_transitioning = true
+	_is_revealing = false
 	_ensure_transition_overlay()
+	_play_transition_sfx(style)
 
 	var vp := get_viewport()
 	var vp_size := vp.get_visible_rect().size if vp else Vector2(1280.0, 720.0)
@@ -797,12 +837,12 @@ func _run_transition_sequence(swap_cb: Callable, style: String, duration: float,
 	_transition_layer.visible = true
 	_transition_rect.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	var close_dur := clampf(duration * 0.72, 0.16, 0.45)
+	var close_dur := clampf(duration * 0.80, 0.24, 0.46)
 	var tw_close := _transition_layer.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel(true)
 	if mat:
 		tw_close.tween_method(func(v: float): mat.set_shader_parameter("progress", v), 0.0, 1.0, close_dur).set_ease(Tween.EASE_IN_OUT).set_trans(Tween.TRANS_CUBIC)
 	if has_banner:
-		tw_close.tween_property(_banner_box, "modulate:a", 1.0, close_dur * 0.65).set_delay(close_dur * 0.35).set_ease(Tween.EASE_OUT)
+		tw_close.tween_property(_banner_box, "modulate:a", 1.0, close_dur * 0.65).set_delay(close_dur * 0.30).set_ease(Tween.EASE_OUT)
 	await tw_close.finished
 
 	if not is_inside_tree():
@@ -810,7 +850,7 @@ func _run_transition_sequence(swap_cb: Callable, style: String, duration: float,
 		return
 
 	if has_banner:
-		await get_tree().create_timer(0.18, true).timeout
+		await get_tree().create_timer(0.24, true).timeout
 	else:
 		await get_tree().process_frame
 
@@ -828,12 +868,19 @@ func _run_transition_sequence(swap_cb: Callable, style: String, duration: float,
 		_finish_transition_cleanup()
 		return
 
-	var open_dur := clampf(duration * 0.85, 0.18, 0.50)
+	_is_revealing = true
+	transition_revealing.emit()
+
+	var open_dur := clampf(duration * 0.96, 0.30, 0.54)
 	var tw_open := _transition_layer.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel(true)
 	if has_banner:
-		tw_open.tween_property(_banner_box, "modulate:a", 0.0, open_dur * 0.5).set_ease(Tween.EASE_IN)
+		tw_open.tween_property(_banner_box, "modulate:a", 0.0, open_dur * 0.45).set_ease(Tween.EASE_IN)
 	if mat:
-		tw_open.tween_method(func(v: float): mat.set_shader_parameter("progress", v), 1.0, 0.0, open_dur).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw_open.tween_method(func(v: float): mat.set_shader_parameter("progress", v), 1.0, 0.0, open_dur).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+	tw_open.tween_callback(func():
+		if is_instance_valid(_transition_rect):
+			_transition_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	).set_delay(open_dur * 0.45)
 	await tw_open.finished
 	_finish_transition_cleanup()
 
@@ -845,6 +892,7 @@ func _finish_transition_cleanup() -> void:
 		_banner_box.modulate.a = 0.0
 	if is_instance_valid(_transition_layer):
 		_transition_layer.visible = false
+	_is_revealing = false
 	_is_transitioning = false
 
 

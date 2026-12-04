@@ -67,12 +67,16 @@ var _editing_slot: int = 0
 var _saved_current_recipe: bool = false
 var _stage_banner_label: Label = null
 var _rune_burst_speed: float = 0.0
+var _bg_overlay: TextureRect = null
+var _bg_tween: Tween = null
+var _current_bg_path: String = "res://assets/ui/campaign/combine-element-2.jpeg"
 
 func _ready() -> void:
 	GameData.ensure_menu_bgm_playing()
 	var sfx := GameData.attach_ui_sfx(self)
 	_sfx_hover = sfx[0]
 	_sfx_click = sfx[1]
+	_init_bg_crossfade()
 	_init_info_modal()
 	GameData.sanitize_loadout_for_unlocks()
 	_build_stage_banner()
@@ -84,18 +88,49 @@ func _ready() -> void:
 	save_slot_button.pressed.connect(_on_save_slot_pressed)
 	rune_circle_bg.resized.connect(func(): rune_circle_bg.pivot_offset = rune_circle_bg.size * 0.5)
 	_update_display()
-	call_deferred("_play_entrance")
+	_prepare_entrance()
+	call_deferred("_register_reveal")
 
 
-func _process(delta: float) -> void:
-	if is_instance_valid(rune_circle_bg):
-		rune_circle_bg.pivot_offset = rune_circle_bg.size * 0.5
-		var spin_rate := 0.14 if not matched_weapon.is_empty() else 0.0
-		if _rune_burst_speed > 0.01:
-			spin_rate = _rune_burst_speed
-			_rune_burst_speed = lerpf(_rune_burst_speed, 0.0, 5.0 * delta)
-		if spin_rate > 0.001:
-			rune_circle_bg.rotation = fmod(rune_circle_bg.rotation + spin_rate * delta, TAU)
+func _init_bg_crossfade() -> void:
+	if bg == null or bg.get_parent() == null:
+		return
+	_bg_overlay = TextureRect.new()
+	_bg_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_bg_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_bg_overlay.expand_mode = bg.expand_mode
+	_bg_overlay.stretch_mode = bg.stretch_mode
+	_bg_overlay.modulate.a = 0.0
+	bg.get_parent().add_child(_bg_overlay)
+	bg.get_parent().move_child(_bg_overlay, bg.get_index() + 1)
+
+
+func _set_background_smooth(tex_path: String) -> void:
+	if tex_path == _current_bg_path:
+		return
+	_current_bg_path = tex_path
+	var next_tex := load(tex_path)
+	if _bg_overlay == null or not is_instance_valid(_bg_overlay):
+		bg.texture = next_tex
+		return
+	if _bg_tween and _bg_tween.is_running():
+		_bg_tween.kill()
+	_bg_overlay.texture = bg.texture
+	_bg_overlay.modulate.a = 1.0
+	bg.texture = next_tex
+	_bg_tween = create_tween()
+	_bg_tween.tween_property(_bg_overlay, "modulate:a", 0.0, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
+
+
+func _prepare_entrance() -> void:
+	for node_name in ["LeftPanel", "CenterArea", "RightPanel"]:
+		var ctrl := get_node_or_null(node_name) as Control
+		if ctrl:
+			ctrl.modulate.a = 0.0
+
+
+func _register_reveal() -> void:
+	GameData.on_next_reveal(self, _play_entrance)
 
 
 func _play_entrance() -> void:
@@ -106,9 +141,11 @@ func _play_entrance() -> void:
 		var ctrl := get_node_or_null(node_name) as Control
 		if ctrl == null:
 			continue
-		ctrl.modulate.a = 0.0
-		var tw := create_tween()
-		tw.tween_property(ctrl, "modulate:a", 1.0, 0.24).set_delay(delay_idx * 0.05).set_ease(Tween.EASE_OUT)
+		ctrl.pivot_offset = ctrl.size * 0.5
+		ctrl.scale = Vector2(0.98, 0.98)
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(ctrl, "modulate:a", 1.0, 0.30).set_delay(delay_idx * 0.06).set_ease(Tween.EASE_OUT)
+		tw.tween_property(ctrl, "scale", Vector2.ONE, 0.32).set_delay(delay_idx * 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
 		delay_idx += 1
 
 
@@ -323,7 +360,7 @@ func _update_display() -> void:
 		rune_circle_bg.modulate = matched_weapon["color"]
 		save_slot_button.disabled = false
 		combine_button.disabled = false
-		bg.texture = load("res://assets/ui/campaign/combine-element.jpeg")
+		_set_background_smooth("res://assets/ui/campaign/combine-element.jpeg")
 
 		if matched_weapons.size() > 1:
 			candidate_row.visible = true
@@ -366,10 +403,10 @@ func _update_display() -> void:
 
 		if selected_elements.is_empty():
 			result_desc.text = "Gabungkan beberapa unsur untuk menemukan senyawa baru!"
-			bg.texture = load("res://assets/ui/campaign/combine-element-2.jpeg")
+			_set_background_smooth("res://assets/ui/campaign/combine-element-2.jpeg")
 		else:
 			result_desc.text = "Kombinasi tidak valid! Coba padukan unsur lain."
-			bg.texture = load("res://assets/ui/campaign/combine-element-2.jpeg")
+			_set_background_smooth("res://assets/ui/campaign/combine-element-2.jpeg")
 		result_desc.add_theme_color_override("font_color", Color(0.65, 0.65, 0.65))
 
 func _render_slots() -> void:
@@ -535,13 +572,13 @@ func _on_combine_pressed() -> void:
 	else:
 		var w := GameData.get_weapon_by_id(_loadout_slots[0])
 		banner_sub = "%s (%s)" % [w.get("name", "Senjata"), w.get("formula", "")]
-	GameData.fade_to_scene(self, ARENA_SCENE, 0.36, "portal", banner_title, banner_sub)
+	GameData.fade_to_scene(self, ARENA_SCENE, 0.48, "portal", banner_title, banner_sub)
 
 func _on_back_pressed() -> void:
 	_sfx_click.play()
 	var target := CAMPAIGN_MAP_SCENE if GameData.is_campaign_mode() else MENU_SCENE
 	var style := "wipe" if GameData.is_campaign_mode() else "fade"
-	GameData.fade_to_scene(self, target, 0.30, style)
+	GameData.fade_to_scene(self, target, 0.40, style)
 
 func _on_reset_pressed() -> void:
 	_sfx_click.play()

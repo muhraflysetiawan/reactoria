@@ -124,7 +124,9 @@ var _pending_hit_data: Dictionary = {}
 var is_aiming: bool = false
 var _base_zoom: float = 4.5
 var _base_fov: float = 75.0
-var _intro_zoom_offset: float = 1.8
+var _intro_zoom_offset: float = 2.0
+var _intro_fov_offset: float = 8.0
+var _intro_active: bool = false
 
 # Camera shake
 var shake_intensity: float = 0.0
@@ -177,6 +179,8 @@ func _ready() -> void:
 		spring_arm.spring_length = _base_zoom + _intro_zoom_offset
 	if camera:
 		_base_fov = camera.fov
+		camera.fov = _base_fov + _intro_fov_offset
+	GameData.on_next_reveal(self, func(): _intro_active = true)
 	
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
@@ -234,14 +238,13 @@ func _setup_animations() -> void:
 		"MC_HAMMERIDLE", "MC_HAMMERRUN",
 		"MC_SPEARIDLE", "MC_SPEARRUN",
 		"MC_GUNIDLE", "MC_GUNRUN",
+		"MC_FORWARDBOW", "MC_BACKWARDBOW", "MC_SHOWBOWHOLD",
 	]
 	var anim_name_one_shot = [
 		"MC_SHOWBOW",
-		"MC_BACKWARDBOW",
 		"MC_CHARGEDSLASH",
 		"MC_CHARGEDUPSWORDSLASH",
 		"MC_DEAD",
-		"MC_FORWARDBOW",
 		"MC_HIT1",
 		"MC_HIT2",
 		"MC_HIT3",
@@ -416,15 +419,22 @@ func _physics_process(delta: float) -> void:
 	is_aiming = is_bow_equipped and not is_dead and mouse_captured and Input.is_action_pressed("secondary_action")
 	if crosshair and "is_aiming" in crosshair:
 		crosshair.is_aiming = is_aiming
-	if camera:
-		var target_fov: float = bow_ads_fov if is_aiming else _base_fov
-		camera.fov = lerp(camera.fov, target_fov, 12.0 * delta)
-	if spring_arm:
+	if is_aiming and not _intro_active:
+		_intro_active = true
+	if _intro_active:
+		var decay_speed := 12.0 if is_aiming else 4.2
 		if _intro_zoom_offset > 0.001:
-			var decay_speed := 12.0 if is_aiming else 4.5
 			_intro_zoom_offset = lerpf(_intro_zoom_offset, 0.0, decay_speed * delta)
 			if _intro_zoom_offset < 0.01:
 				_intro_zoom_offset = 0.0
+		if _intro_fov_offset > 0.001:
+			_intro_fov_offset = lerpf(_intro_fov_offset, 0.0, decay_speed * delta)
+			if _intro_fov_offset < 0.01:
+				_intro_fov_offset = 0.0
+	if camera:
+		var target_fov: float = (bow_ads_fov if is_aiming else _base_fov) + _intro_fov_offset
+		camera.fov = lerp(camera.fov, target_fov, 12.0 * delta)
+	if spring_arm:
 		var target_zoom: float = (minf(_base_zoom, bow_ads_zoom) if is_aiming else _base_zoom) + _intro_zoom_offset
 		spring_arm.spring_length = lerp(spring_arm.spring_length, target_zoom, 12.0 * delta)
 
@@ -443,8 +453,9 @@ func _physics_process(delta: float) -> void:
 	# Rotate visuals toward crosshair aim when aiming Bow or firing Bow/Gun
 	if (is_aiming or (is_attacking and (is_bow_equipped or is_gun_equipped))) and visuals:
 		var aim_dir: Vector3 = _get_aim_direction(global_position)
-		# MC_SHOWBOW aims sideways (+X), whereas Gun animations already face forward (-Y)
-		var angle_offset: float = deg_to_rad(-90.0) if is_bow_equipped else 0.0
+		# MC_SHOWBOW / MC_SHOWBOWHOLD aim sideways (+X), whereas forward/backward/gun animations already face forward
+		var active_anim: String = anim_player.current_animation if anim_player else ""
+		var angle_offset: float = deg_to_rad(-90.0) if (is_bow_equipped and (active_anim in ["MC_SHOWBOW", "MC_SHOWBOWHOLD"] or is_attacking)) else 0.0
 		var target_rot: float = atan2(-aim_dir.x, -aim_dir.z) - rotation.y + angle_offset
 		visuals.rotation.y = lerp_angle(visuals.rotation.y, target_rot, 20.0 * delta)
 
@@ -549,12 +560,12 @@ func _physics_process(delta: float) -> void:
 	_update_footsteps(delta, move_direction != Vector3.ZERO, is_sprinting)
 
 	# Kontrol Animasi
-	_update_animation(delta, move_direction != Vector3.ZERO, is_sprinting)
+	_update_animation(delta, move_direction != Vector3.ZERO, is_sprinting, input_dir.y)
 
 	if global_position.y < -15.0:
 		respawn()
 
-func _update_animation(_delta: float, is_moving: bool, is_sprinting: bool) -> void:
+func _update_animation(_delta: float, is_moving: bool, is_sprinting: bool, input_y: float = 0.0) -> void:
 	if not anim_player:
 		return
 
@@ -570,6 +581,15 @@ func _update_animation(_delta: float, is_moving: bool, is_sprinting: bool) -> vo
 		var jump_anim = "MC_JUMP2" if is_moving else "MC_JUMP"
 		if anim_player.has_animation(jump_anim) and anim_player.current_animation != jump_anim:
 			anim_player.play(jump_anim, 0.15)
+	elif is_aiming and is_bow_equipped:
+		var aim_anim := "MC_SHOWBOWHOLD"
+		if input_y > 0.1:
+			aim_anim = "MC_BACKWARDBOW"
+		elif is_moving:
+			aim_anim = "MC_FORWARDBOW"
+		anim_player.speed_scale = 1.0
+		if anim_player.has_animation(aim_anim) and anim_player.current_animation != aim_anim:
+			anim_player.play(aim_anim, 0.12)
 	elif is_moving:
 		var custom_run: String = loco.get("run", "")
 		if custom_run != "" and anim_player.has_animation(custom_run):

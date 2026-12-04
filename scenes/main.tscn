@@ -64,10 +64,10 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.4, -12)
 [node name="HUD" type="CanvasLayer" parent="." unique_id=1986624508]
 
 [node name="HealthBarUI" parent="HUD" unique_id=764858543 instance=ExtResource("10_health_ui")]
-offset_left = 40.0
-offset_top = 22.0
-offset_right = 1050.4167
-offset_bottom = 172.0
+offset_left = 28.0
+offset_top = 18.0
+offset_right = 1038.4167
+offset_bottom = 168.0
 
 [node name="AmmoUI" parent="HUD" unique_id=1065717215 instance=ExtResource("11_ammo_ui")]
 offset_left = -320.0

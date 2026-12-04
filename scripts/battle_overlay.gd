@@ -51,13 +51,12 @@ func _ready() -> void:
 	_sfx_click = sfx[1]
 
 	settings_panel.closed.connect(_on_settings_closed)
+	_prepare_hud_entrance()
 	call_deferred("_bind_arena_entities")
-	call_deferred("_play_hud_entrance")
+	call_deferred("_schedule_hud_entrance")
 
 
-func _play_hud_entrance() -> void:
-	if not is_inside_tree():
-		return
+func _get_hud_items() -> Array[CanvasItem]:
 	var hud_items: Array[CanvasItem] = []
 	var top_chip := status_label.get_parent() as CanvasItem
 	if top_chip:
@@ -71,10 +70,31 @@ func _play_hud_entrance() -> void:
 			var node := hud_layer.get_node_or_null(sibling) as CanvasItem
 			if node:
 				hud_items.append(node)
-	for item in hud_items:
+	return hud_items
+
+
+func _prepare_hud_entrance() -> void:
+	for item in _get_hud_items():
 		item.modulate.a = 0.0
-		var tw := create_tween()
-		tw.tween_property(item, "modulate:a", 1.0, 0.34).set_ease(Tween.EASE_OUT)
+
+
+func _schedule_hud_entrance() -> void:
+	GameData.on_next_reveal(self, _play_hud_entrance)
+
+
+func _play_hud_entrance() -> void:
+	if not is_inside_tree():
+		return
+	var hud_items := _get_hud_items()
+	for i in hud_items.size():
+		var item := hud_items[i]
+		var tw := create_tween().set_parallel(true)
+		tw.tween_property(item, "modulate:a", 1.0, 0.36).set_delay(i * 0.04).set_ease(Tween.EASE_OUT)
+		if item is Control:
+			var c := item as Control
+			var base_scale := c.scale
+			c.scale = base_scale * 0.96
+			tw.tween_property(c, "scale", base_scale, 0.38).set_delay(i * 0.04).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
 
 
 func _bind_arena_entities() -> void:
@@ -561,7 +581,7 @@ func _retry_arena() -> void:
 		var st := GameData.get_current_stage()
 		title = "STAGE %d - %s" % [int(st["stage_number"]), st["title"].to_upper()]
 		sub = st["enemy_summary"]
-	GameData.reload_scene_with_transition(0.28, "fade", title, sub)
+	GameData.reload_scene_with_transition(0.38, "fade", title, sub)
 
 
 func _go_to_scene(scene_path: String, style: String = "") -> void:
@@ -569,4 +589,4 @@ func _go_to_scene(scene_path: String, style: String = "") -> void:
 	if chosen_style.is_empty():
 		chosen_style = "wipe" if scene_path in [COMBINE_SCENE, CAMPAIGN_MAP_SCENE] else "fade"
 	Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
-	GameData.fade_to_scene(self, scene_path, 0.32, chosen_style)
+	GameData.fade_to_scene(self, scene_path, 0.42, chosen_style)

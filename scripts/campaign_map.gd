@@ -67,9 +67,21 @@ func _ready() -> void:
 	)
 	_build_stage_pins()
 	_refresh_ui()
+	_prepare_entrance()
 	call_deferred("_layout_stage_pins")
-	call_deferred("_play_entrance")
+	call_deferred("_register_reveal")
 	call_deferred("_focus_selected_pin")
+
+
+func _prepare_entrance() -> void:
+	briefing_panel.modulate.a = 0.0
+	for btn in _pin_buttons:
+		btn.scale = Vector2(0.76, 0.76)
+		btn.modulate.a = 0.0
+
+
+func _register_reveal() -> void:
+	GameData.on_next_reveal(self, _play_entrance)
 
 
 func _play_entrance() -> void:
@@ -81,28 +93,32 @@ func _play_entrance() -> void:
 	briefing_panel.offset_left = BASE_LEFT - 24.0
 	briefing_panel.offset_right = BASE_LEFT + PANEL_WIDTH - 24.0
 	var tw_panel := create_tween().set_parallel(true)
-	tw_panel.tween_property(briefing_panel, "modulate:a", 1.0, 0.28).set_ease(Tween.EASE_OUT)
+	tw_panel.tween_property(briefing_panel, "modulate:a", 1.0, 0.34).set_ease(Tween.EASE_OUT)
 	tw_panel.tween_method(func(dx: float):
 		if is_instance_valid(briefing_panel):
 			briefing_panel.offset_left = BASE_LEFT + dx
 			briefing_panel.offset_right = BASE_LEFT + PANEL_WIDTH + dx
-	, -24.0, 0.0, 0.28).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	, -24.0, 0.0, 0.36).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+
+	for layer in [map_background, pins_layer]:
+		layer.pivot_offset = layer.size * 0.5
+		layer.scale = Vector2(1.022, 1.022)
+		var tw_scale := create_tween()
+		tw_scale.tween_property(layer, "scale", Vector2.ONE, 0.44).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
 
 	var just_unlocked := GameData.consume_last_unlocked_stage_anim()
 	for i in _pin_buttons.size():
 		var btn := _pin_buttons[i]
-		btn.scale = Vector2(0.76, 0.76)
-		btn.modulate.a = 0.0
 		var tw_pin := create_tween().set_parallel(true)
-		tw_pin.tween_property(btn, "modulate:a", 1.0, 0.20).set_delay(i * 0.04).set_ease(Tween.EASE_OUT)
-		tw_pin.tween_property(btn, "scale", Vector2.ONE, 0.22).set_delay(i * 0.04).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
+		tw_pin.tween_property(btn, "modulate:a", 1.0, 0.24).set_delay(i * 0.045).set_ease(Tween.EASE_OUT)
+		tw_pin.tween_property(btn, "scale", Vector2.ONE, 0.26).set_delay(i * 0.045).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
 
 	if just_unlocked >= 0 and just_unlocked < _pin_buttons.size():
 		var unlocked_btn := _pin_buttons[just_unlocked]
 		var tw_unlock := create_tween()
-		tw_unlock.tween_interval(0.30)
-		tw_unlock.tween_property(unlocked_btn, "scale", Vector2(1.18, 1.18), 0.16).set_ease(Tween.EASE_OUT)
-		tw_unlock.tween_property(unlocked_btn, "scale", Vector2.ONE, 0.20).set_ease(Tween.EASE_IN_OUT)
+		tw_unlock.tween_interval(0.32)
+		tw_unlock.tween_property(unlocked_btn, "scale", Vector2(1.20, 1.20), 0.16).set_ease(Tween.EASE_OUT)
+		tw_unlock.tween_property(unlocked_btn, "scale", Vector2.ONE, 0.22).set_ease(Tween.EASE_IN_OUT)
 
 
 func _process(delta: float) -> void:
@@ -294,7 +310,7 @@ func _on_enter_pressed() -> void:
 	_sfx_click.play()
 	GameData.current_stage_index = _selected_stage_index
 	GameData.sanitize_loadout_for_unlocks()
-	GameData.fade_to_scene(self, COMBINE_SCENE, 0.32, "wipe")
+	GameData.fade_to_scene(self, COMBINE_SCENE, 0.44, "wipe")
 
 
 func _on_back_pressed() -> void:
@@ -302,7 +318,7 @@ func _on_back_pressed() -> void:
 		return
 	_transitioning = true
 	_sfx_click.play()
-	GameData.fade_to_scene(self, MENU_SCENE, 0.30, "fade")
+	GameData.fade_to_scene(self, MENU_SCENE, 0.40, "fade")
 
 
 func _on_reset_pressed() -> void:

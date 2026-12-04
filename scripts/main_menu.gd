@@ -45,25 +45,29 @@ func _ready() -> void:
 	)
 	campaign_button.call_deferred("grab_focus")
 
-	# Animasi kemunculan tombol yang diatur secara bertahap
+	# Animasi kemunculan tombol disinkronkan dengan pembukaan tirai
 	var slots: Array[Control] = [campaign_slot, creative_slot, setting_slot]
-	for i in slots.size():
-		var slot := slots[i]
+	for slot in slots:
 		slot.modulate.a = 0.0
-		slot.position.x -= 40.0
-		var t := create_tween().set_parallel(true)
-		t.tween_property(slot, "modulate:a", 1.0, 0.35) \
-			.set_delay(0.06 + i * 0.10).set_ease(Tween.EASE_OUT)
-		t.tween_property(slot, "position:x", slot.position.x + 40.0, 0.35) \
-			.set_delay(0.06 + i * 0.10).set_ease(Tween.EASE_OUT) \
-			.set_trans(Tween.TRANS_BACK)
+	GameData.on_next_reveal(self, func():
+		for i in slots.size():
+			var slot := slots[i]
+			var target_x := slot.position.x
+			slot.position.x = target_x - 28.0
+			var t := create_tween().set_parallel(true)
+			t.tween_property(slot, "modulate:a", 1.0, 0.36) \
+				.set_delay(i * 0.08).set_ease(Tween.EASE_OUT)
+			t.tween_property(slot, "position:x", target_x, 0.38) \
+				.set_delay(i * 0.08).set_ease(Tween.EASE_OUT) \
+				.set_trans(Tween.TRANS_BACK)
+	)
 
 
 # ---------- Button Callbacks ----------
 
 func _on_campaign_pressed() -> void:
 	_sfx_click_player.play()
-	GameData.fade_to_scene(self, CAMPAIGN_SCENE, 0.30, "fade")
+	GameData.fade_to_scene(self, CAMPAIGN_SCENE, 0.42, "fade")
 
 func _on_setting_pressed() -> void:
 	_sfx_click_player.play()
