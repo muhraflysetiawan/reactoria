@@ -528,8 +528,8 @@ func _physics_process(delta: float) -> void:
 	if jump_pressed and is_on_floor() and not is_attacking and not is_parrying and not is_dodging:
 		velocity.y = jump_velocity
 
-	var is_sprinting: bool = Input.is_action_pressed("sprint")
-	var current_speed: float = sprint_speed if is_sprinting else walk_speed
+	var is_sprinting: bool = Input.is_action_pressed("sprint") and not is_aiming
+	var current_speed: float = 2.0 if is_aiming else (sprint_speed if is_sprinting else walk_speed)
 
 	var input_dir := Input.get_vector("move_left", "move_right", "move_forward", "move_backward")
 	var move_direction: Vector3 = (transform.basis * Vector3(input_dir.x, 0, input_dir.y)).normalized()
@@ -556,11 +556,14 @@ func _physics_process(delta: float) -> void:
 
 	move_and_slide()
 
+	var real_horizontal_speed: float = Vector2(get_real_velocity().x, get_real_velocity().z).length()
+	var is_actually_moving: bool = move_direction != Vector3.ZERO and real_horizontal_speed > 0.5
+
 	# Suara Langkah Kaki (Footsteps)
-	_update_footsteps(delta, move_direction != Vector3.ZERO, is_sprinting)
+	_update_footsteps(delta, is_actually_moving, is_sprinting)
 
 	# Kontrol Animasi
-	_update_animation(delta, move_direction != Vector3.ZERO, is_sprinting, input_dir.y)
+	_update_animation(delta, is_actually_moving, is_sprinting, input_dir.y)
 
 	if global_position.y < -15.0:
 		respawn()
@@ -629,8 +632,8 @@ func _update_footsteps(delta: float, is_moving: bool, is_sprinting: bool) -> voi
 		footstep_player.stream = desired_stream
 		footstep_player.play()
 
-	# Pitch sedikit lebih tinggi saat sprint untuk sensasi kecepatan
-	footstep_player.pitch_scale = 1.25 if is_sprinting else 1.0
+	# Sesuaikan tempo suara langkah dengan mode gerak (pelan saat aim, cepat saat sprint)
+	footstep_player.pitch_scale = 0.6 if is_aiming else (1.25 if is_sprinting else 1.0)
 
 func _surface_from_node(node: Object) -> String:
 	if not (node is Node):
@@ -726,22 +729,34 @@ func perform_bow_attack() -> void:
 		return
 
 	var weapon_data: Dictionary = GameData.get_weapon_data()
+	var calculated_damage = base_attack_power
 	is_attacking = true
-	attack_timer = 0.5
-	attack_cooldown_timer = 0.45
 	combo_reset_timer = 1.1
 
 	if visuals:
 		var aim_dir: Vector3 = _get_aim_direction(global_position)
 		visuals.rotation.y = atan2(-aim_dir.x, -aim_dir.z) - rotation.y + deg_to_rad(-90.0)
-	
+
+	if is_aiming:
+		attack_timer = 0.22
+		attack_cooldown_timer = 0.28
+		_stop_bow_draw()
+		if anim_player and anim_player.has_animation("MC_SHOWBOW"):
+			var release_t: float = anim_player.get_animation("MC_SHOWBOW").length * (20.0 / 30.0)
+			anim_player.play("MC_SHOWBOW", 0.06, 2.0)
+			anim_player.seek(release_t, true)
+		_fire_arrow(calculated_damage, weapon_data)
+		return
+
+	attack_timer = 0.5
+	attack_cooldown_timer = 0.45
 	if anim_player and anim_player.has_animation("MC_SHOWBOW"):
 		anim_player.play("MC_SHOWBOW", 0.08, 2)
+		anim_player.seek(0.0, true)
 
 	_stop_bow_draw()
 	bow_draw_player = _play_bow_audio("draw", weapon_data)
 
-	var calculated_damage = base_attack_power
 	get_tree().create_timer(0.32, false).timeout.connect(
 		func(): _fire_arrow(calculated_damage, weapon_data)
 	)
