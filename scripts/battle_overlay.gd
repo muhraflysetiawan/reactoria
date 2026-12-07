@@ -8,7 +8,6 @@ const MENU_SCENE := "res://scenes/main_menu.tscn"
 const CAMPAIGN_MAP_SCENE := "res://scenes/campaign_map.tscn"
 const COMBINE_SCENE := "res://scenes/combine_element.tscn"
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
-const BUTTON_SHADER := preload("res://shaders/menu_button_frame.gdshader")
 const FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
 
 @onready var status_label: Label = %StatusLabel
@@ -51,50 +50,7 @@ func _ready() -> void:
 	_sfx_click = sfx[1]
 
 	settings_panel.closed.connect(_on_settings_closed)
-	_prepare_hud_entrance()
 	call_deferred("_bind_arena_entities")
-	call_deferred("_schedule_hud_entrance")
-
-
-func _get_hud_items() -> Array[CanvasItem]:
-	var hud_items: Array[CanvasItem] = []
-	var top_chip := status_label.get_parent() as CanvasItem
-	if top_chip:
-		hud_items.append(top_chip)
-	var hints_panel := get_node_or_null("CombatHintsPanel") as CanvasItem
-	if hints_panel:
-		hud_items.append(hints_panel)
-	var hud_layer := get_parent()
-	if hud_layer:
-		for sibling in ["HealthBarUI", "AmmoUI"]:
-			var node := hud_layer.get_node_or_null(sibling) as CanvasItem
-			if node:
-				hud_items.append(node)
-	return hud_items
-
-
-func _prepare_hud_entrance() -> void:
-	for item in _get_hud_items():
-		item.modulate.a = 0.0
-
-
-func _schedule_hud_entrance() -> void:
-	GameData.on_next_reveal(self, _play_hud_entrance)
-
-
-func _play_hud_entrance() -> void:
-	if not is_inside_tree():
-		return
-	var hud_items := _get_hud_items()
-	for i in hud_items.size():
-		var item := hud_items[i]
-		var tw := create_tween().set_parallel(true)
-		tw.tween_property(item, "modulate:a", 1.0, 0.36).set_delay(i * 0.04).set_ease(Tween.EASE_OUT)
-		if item is Control:
-			var c := item as Control
-			var base_scale := c.scale
-			c.scale = base_scale * 0.96
-			tw.tween_property(c, "scale", base_scale, 0.38).set_delay(i * 0.04).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
 
 
 func _bind_arena_entities() -> void:
@@ -341,18 +297,19 @@ func _refresh_readiness_strip() -> void:
 	if not _player:
 		return
 
-	var dodge_cd: float = float(_player.get("dodge_cooldown_timer")) if "dodge_cooldown_timer" in _player else 0.0
+	var st: Dictionary = _player.get_hud_state() if _player.has_method("get_hud_state") else {}
+	var dodge_cd: float = float(st.get("dodge_cooldown", 0.0))
 	var dodge_txt := "Siap" if dodge_cd <= 0.05 else "%.1fs" % dodge_cd
 
 	var sec_txt := ""
-	var is_bow := bool(_player.get("is_bow_equipped"))
-	var is_gun := bool(_player.get("is_gun_equipped"))
+	var is_bow := bool(st.get("is_bow", false))
+	var is_gun := bool(st.get("is_gun", false))
 	if is_bow:
-		sec_txt = "[RMB] Zoom: Aktif" if bool(_player.get("is_aiming")) else "[RMB] Zoom: Siap"
+		sec_txt = "[RMB] Zoom: Aktif" if bool(st.get("is_aiming", false)) else "[RMB] Zoom: Siap"
 	elif is_gun:
 		sec_txt = "[RMB] Charge  |  [R] Reload"
 	else:
-		var atk_cd: float = float(_player.get("attack_cooldown_timer")) if "attack_cooldown_timer" in _player else 0.0
+		var atk_cd: float = float(st.get("attack_cooldown", 0.0))
 		if _parry_flash_timer > 0.0:
 			sec_txt = "[RMB] PARRY BERHASIL!"
 		elif atk_cd > 0.05:
@@ -360,7 +317,7 @@ func _refresh_readiness_strip() -> void:
 		else:
 			sec_txt = "[RMB] Parry: Siap"
 
-	var lock_txt := "Terkunci" if (_player.get("locked_target") != null) else "Bebas"
+	var lock_txt := "Terkunci" if st.get("locked_target", null) != null else "Bebas"
 	combat_readiness_label.text = "[C/Ctrl] Dodge: %s  |  %s  |  [MMB/X] %s" % [dodge_txt, sec_txt, lock_txt]
 
 
@@ -512,26 +469,8 @@ func _show_modal(target_state: OverlayState, title_text: String, title_color: Co
 
 
 func _build_shader_button(label_text: String, highlighted: bool, callback: Callable) -> Button:
-	var slot := Control.new()
-	slot.custom_minimum_size = Vector2(280, 50)
-	slot.mouse_filter = Control.MOUSE_FILTER_PASS
-
-	var frame := ColorRect.new()
-	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
-	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var mat := ShaderMaterial.new()
-	mat.shader = BUTTON_SHADER
-	mat.set_shader_parameter("rect_size", Vector2(280.0, 50.0))
-	mat.set_shader_parameter("bg_color", Color(0.10, 0.10, 0.12, 0.88))
-	mat.set_shader_parameter("border_color", Color(0.55, 0.50, 0.40, 0.85))
-	mat.set_shader_parameter("accent_color", Color(0.40, 0.72, 0.65, 1.0))
-	mat.set_shader_parameter("hover", 0.0)
-	mat.set_shader_parameter("highlighted", 1.0 if highlighted else 0.0)
-	frame.material = mat
-	slot.add_child(frame)
-
 	var btn := Button.new()
-	btn.set_anchors_preset(Control.PRESET_FULL_RECT)
+	btn.custom_minimum_size = Vector2(280, 50)
 	btn.text = label_text
 	btn.focus_mode = Control.FOCUS_ALL
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
@@ -540,18 +479,28 @@ func _build_shader_button(label_text: String, highlighted: bool, callback: Calla
 	btn.add_theme_color_override("font_color", Color(0.95, 0.92, 0.85, 1.0))
 	btn.add_theme_color_override("font_hover_color", Color.WHITE)
 	btn.add_theme_color_override("font_focus_color", Color.WHITE)
-	var empty := StyleBoxEmpty.new()
-	for state_name in ["normal", "pressed", "hover", "focus"]:
-		btn.add_theme_stylebox_override(state_name, empty)
 
-	GameData.connect_shader_button(btn, frame, _sfx_hover)
+	var normal_sb := StyleBoxFlat.new()
+	normal_sb.set_corner_radius_all(6)
+	normal_sb.set_border_width_all(2)
+	normal_sb.bg_color = Color(0.14, 0.22, 0.20, 0.92) if highlighted else Color(0.10, 0.10, 0.12, 0.88)
+	normal_sb.border_color = Color(0.40, 0.72, 0.65, 1.0) if highlighted else Color(0.55, 0.50, 0.40, 0.85)
+
+	var hover_sb := normal_sb.duplicate() as StyleBoxFlat
+	hover_sb.bg_color = Color(0.16, 0.28, 0.26, 0.96)
+	hover_sb.border_color = Color(0.40, 0.72, 0.65, 1.0)
+
+	btn.add_theme_stylebox_override("normal", normal_sb)
+	btn.add_theme_stylebox_override("hover", hover_sb)
+	btn.add_theme_stylebox_override("pressed", hover_sb)
+	btn.add_theme_stylebox_override("focus", hover_sb)
+	btn.mouse_entered.connect(func(): _sfx_hover.play())
 	btn.pressed.connect(func():
 		_sfx_click.play()
 		callback.call()
 	)
 
-	slot.add_child(btn)
-	buttons_box.add_child(slot)
+	buttons_box.add_child(btn)
 	return btn
 
 

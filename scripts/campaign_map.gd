@@ -27,7 +27,6 @@ const PIN_SIZE := Vector2(68.0, 56.0)
 @onready var stage_hint_label: Label = %StageHintLabel
 @onready var stage_reward_label: Label = %StageRewardLabel
 @onready var stage_best_time_label: Label = %StageBestTimeLabel
-@onready var enter_frame: ColorRect = %EnterFrame
 @onready var enter_button: Button = %EnterButton
 
 var _sfx_hover: AudioStreamPlayer
@@ -57,68 +56,16 @@ func _ready() -> void:
 	reset_btn.pressed.connect(_on_reset_pressed)
 	reset_btn.mouse_entered.connect(func(): _sfx_hover.play())
 	enter_button.pressed.connect(_on_enter_pressed)
-	GameData.connect_shader_button(enter_button, enter_frame, _sfx_hover)
+	enter_button.mouse_entered.connect(func():
+		if not enter_button.disabled:
+			_sfx_hover.play()
+	)
 
 	map_background.resized.connect(_layout_stage_pins)
-	enter_frame.resized.connect(func():
-		var mat := enter_frame.material as ShaderMaterial
-		if mat:
-			mat.set_shader_parameter("rect_size", enter_frame.size)
-	)
 	_build_stage_pins()
 	_refresh_ui()
-	_prepare_entrance()
 	call_deferred("_layout_stage_pins")
-	call_deferred("_register_reveal")
 	call_deferred("_focus_selected_pin")
-
-
-func _prepare_entrance() -> void:
-	briefing_panel.modulate.a = 0.0
-	for btn in _pin_buttons:
-		btn.scale = Vector2(0.76, 0.76)
-		btn.modulate.a = 0.0
-
-
-func _register_reveal() -> void:
-	GameData.on_next_reveal(self, _play_entrance)
-
-
-func _play_entrance() -> void:
-	if not is_inside_tree():
-		return
-	const BASE_LEFT := 20.0
-	const PANEL_WIDTH := 304.0
-	briefing_panel.modulate.a = 0.0
-	briefing_panel.offset_left = BASE_LEFT - 24.0
-	briefing_panel.offset_right = BASE_LEFT + PANEL_WIDTH - 24.0
-	var tw_panel := create_tween().set_parallel(true)
-	tw_panel.tween_property(briefing_panel, "modulate:a", 1.0, 0.34).set_ease(Tween.EASE_OUT)
-	tw_panel.tween_method(func(dx: float):
-		if is_instance_valid(briefing_panel):
-			briefing_panel.offset_left = BASE_LEFT + dx
-			briefing_panel.offset_right = BASE_LEFT + PANEL_WIDTH + dx
-	, -24.0, 0.0, 0.36).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
-
-	for layer in [map_background, pins_layer]:
-		layer.pivot_offset = layer.size * 0.5
-		layer.scale = Vector2(1.022, 1.022)
-		var tw_scale := create_tween()
-		tw_scale.tween_property(layer, "scale", Vector2.ONE, 0.44).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
-
-	var just_unlocked := GameData.consume_last_unlocked_stage_anim()
-	for i in _pin_buttons.size():
-		var btn := _pin_buttons[i]
-		var tw_pin := create_tween().set_parallel(true)
-		tw_pin.tween_property(btn, "modulate:a", 1.0, 0.24).set_delay(i * 0.045).set_ease(Tween.EASE_OUT)
-		tw_pin.tween_property(btn, "scale", Vector2.ONE, 0.26).set_delay(i * 0.045).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_BACK)
-
-	if just_unlocked >= 0 and just_unlocked < _pin_buttons.size():
-		var unlocked_btn := _pin_buttons[just_unlocked]
-		var tw_unlock := create_tween()
-		tw_unlock.tween_interval(0.32)
-		tw_unlock.tween_property(unlocked_btn, "scale", Vector2(1.20, 1.20), 0.16).set_ease(Tween.EASE_OUT)
-		tw_unlock.tween_property(unlocked_btn, "scale", Vector2.ONE, 0.22).set_ease(Tween.EASE_IN_OUT)
 
 
 func _process(delta: float) -> void:
@@ -229,10 +176,6 @@ func _refresh_ui() -> void:
 		stage_status_label.add_theme_color_override("font_color", COL_MUTED)
 
 	enter_button.disabled = not unlocked
-	enter_frame.modulate.a = 1.0 if unlocked else 0.5
-	var mat := enter_frame.material as ShaderMaterial
-	if mat:
-		mat.set_shader_parameter("highlighted", 1.0 if unlocked else 0.0)
 	if unlocked:
 		enter_button.text = "Racik Senjata"
 		enter_button.add_theme_color_override("font_color", COL_TEXT)

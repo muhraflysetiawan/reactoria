@@ -14,13 +14,10 @@ var direction: Vector3 = Vector3.FORWARD
 var _alive_timer: float = 0.0
 var _has_hit: bool = false
 
-# SFX Streams (Akan aktif otomatis saat file audio telah diisi)
-var fly_sfx: AudioStream = null
 var hit_sfx: AudioStream = null
 var source_weapon: Dictionary = {}
 
 @onready var trail_particles: CPUParticles3D = get_node_or_null("TrailParticles")
-@onready var fly_audio: AudioStreamPlayer3D = get_node_or_null("FlyAudio")
 @onready var hit_audio: AudioStreamPlayer3D = get_node_or_null("HitAudio")
 
 func _ready() -> void:
@@ -30,19 +27,14 @@ func _ready() -> void:
 	
 	if trail_particles:
 		trail_particles.emitting = true
-		
-	if fly_sfx and fly_audio:
-		fly_audio.stream = fly_sfx
-		fly_audio.play()
 
 ## Inisialisasi posisi tembak, arah laju panah, dan parameter damage
-func setup(spawn_pos: Vector3, shoot_dir: Vector3, dmg: float = 45.0, knockback: float = 8.0, col: Color = Color(0.85, 0.45, 1.0), sfx_fly: AudioStream = null, sfx_hit: AudioStream = null, weapon_data: Dictionary = {}) -> void:
+func setup(spawn_pos: Vector3, shoot_dir: Vector3, dmg: float = 45.0, knockback: float = 8.0, col: Color = Color(0.85, 0.45, 1.0), sfx_hit: AudioStream = null, weapon_data: Dictionary = {}) -> void:
 	global_position = spawn_pos
 	direction = shoot_dir.normalized()
 	damage = dmg
 	knockback_force = knockback
 	trail_color = col
-	fly_sfx = sfx_fly
 	hit_sfx = sfx_hit
 	source_weapon = weapon_data
 	
@@ -60,8 +52,21 @@ func _physics_process(delta: float) -> void:
 	if _alive_timer >= max_lifetime:
 		queue_free()
 		return
-		
-	global_position += direction * speed * delta
+
+	var next_pos := global_position + direction * speed * delta
+	var space_state := get_world_3d().direct_space_state
+	if space_state:
+		var query := PhysicsRayQueryParameters3D.create(global_position, next_pos)
+		query.collision_mask = collision_mask
+		query.collide_with_areas = true
+		query.exclude = [get_rid()]
+		var hit := space_state.intersect_ray(query)
+		if hit and not _is_ignored_collider(hit.collider):
+			global_position = hit.position
+			_handle_collision(hit.collider)
+			return
+
+	global_position = next_pos
 
 func _on_body_entered(body: Node) -> void:
 	_handle_collision(body)
@@ -69,13 +74,16 @@ func _on_body_entered(body: Node) -> void:
 func _on_area_entered(area: Area3D) -> void:
 	_handle_collision(area)
 
+func _is_ignored_collider(target: Node) -> bool:
+	return target == null or target.is_in_group("player") or target is ArrowProjectile
+
 func _handle_collision(target: Node) -> void:
-	if _has_hit:
-		return
-	if target.is_in_group("player") or target is ArrowProjectile:
+	if _has_hit or _is_ignored_collider(target):
 		return
 		
 	_has_hit = true
+	set_deferred("monitoring", false)
+	set_deferred("monitorable", false)
 	
 	var enemy = target
 	if not enemy.has_method("take_damage") and enemy.get_parent() and enemy.get_parent().has_method("take_damage"):
@@ -94,6 +102,11 @@ func _handle_collision(target: Node) -> void:
 	if hit_sfx and hit_audio:
 		hit_audio.stream = hit_sfx
 		hit_audio.play()
+		if trail_particles:
+			trail_particles.emitting = false
+		var glow := get_node_or_null("GlowLight") as Light3D
+		if glow:
+			glow.visible = false
 		hide()
 		set_physics_process(false)
 		hit_audio.finished.connect(queue_free)

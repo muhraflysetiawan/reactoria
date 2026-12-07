@@ -53,6 +53,7 @@ func close() -> void:
 	if not visible:
 		return
 	_sfx_click.play()
+	GameData.save_campaign_progress()
 	visible = false
 	closed.emit()
 

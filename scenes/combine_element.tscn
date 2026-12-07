@@ -500,8 +500,23 @@ theme_override_fonts/font = ExtResource("5_ise2b")
 theme_override_font_sizes/font_size = 12
 text = "• Pilih unsur dari daftar di sebelah kiri.
 • Meja racik bertambah sesuai unsur yang dipilih.
-• Tekan tombol Racik untuk menempa senjata."
+• Klik Simpan Slot untuk 2 senjata, lalu Masuk Arena."
 autowrap_mode = 2
+
+[node name="CodexButton" type="Button" parent="RightPanel/GuidePanel/GuideVBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 32)
+layout_mode = 2
+focus_mode = 0
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("3_dsajp")
+theme_override_font_sizes/font_size = 12
+theme_override_styles/normal = SubResource("StyleBoxFlat_reset")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_reset_hover")
+theme_override_styles/hover = SubResource("StyleBoxFlat_reset_hover")
+text = "Panduan Reaksi Kimia"
 
 [node name="InfoModal" type="Control" parent="." unique_id=314159265]
 unique_name_in_owner = true
@@ -596,6 +611,7 @@ size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
 [node name="DescHeader" type="Label" parent="InfoModal/InfoCenter/InfoCard/InfoMargin/InfoVBox/InfoScroll/InfoScrollContent" unique_id=314159279]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7, 0.65, 0.55, 1)
 theme_override_fonts/font = ExtResource("5_ise2b")
@@ -615,6 +631,7 @@ autowrap_mode = 2
 layout_mode = 2
 
 [node name="TableHeader" type="Label" parent="InfoModal/InfoCenter/InfoCard/InfoMargin/InfoVBox/InfoScroll/InfoScrollContent" unique_id=314159282]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.7, 0.65, 0.55, 1)
 theme_override_fonts/font = ExtResource("5_ise2b")

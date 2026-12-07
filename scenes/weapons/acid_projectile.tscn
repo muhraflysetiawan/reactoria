@@ -62,9 +62,6 @@ light_color = Color(0.35, 1, 0.5, 1)
 light_energy = 2.0
 omni_range = 3.5
 
-[node name="FlyAudio" type="AudioStreamPlayer3D" parent="."]
-max_distance = 25.0
-
 [node name="HitAudio" type="AudioStreamPlayer3D" parent="."]
 max_distance = 35.0
 

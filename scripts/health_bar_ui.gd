@@ -59,32 +59,15 @@ func _ready() -> void:
 	if hp_label:
 		hp_label.visible = true
 	
-	# Inisialisasi Shader Material untuk HP Bar & Ghost Bar
-	_setup_materials()
+	# Ambil ShaderMaterial yang sudah terpasang di scene
+	hp_bar_mat = hp_bar.material as ShaderMaterial if hp_bar else null
+	ghost_bar_mat = ghost_bar.material as ShaderMaterial if ghost_bar else null
 	
 	# Sambungkan otomatis ke Player jika ada di scene tree
 	_connect_to_player()
 	
 	# Set tampilan awal
 	set_health(current_health, max_health, false)
-
-func _setup_materials() -> void:
-	hp_bar_mat = _init_bar_material(hp_bar, Color.WHITE)
-	ghost_bar_mat = _init_bar_material(ghost_bar, Color(1.0, 0.88, 0.45, 0.95))
-
-func _init_bar_material(bar: TextureRect, fallback_tint: Color) -> ShaderMaterial:
-	if not bar:
-		return null
-	var mat: ShaderMaterial = null
-	if bar.material is ShaderMaterial:
-		mat = bar.material.duplicate()
-	else:
-		mat = ShaderMaterial.new()
-		mat.shader = preload("res://shaders/slanted_hp_bar.gdshader")
-		if fallback_tint != Color.WHITE:
-			mat.set_shader_parameter("tint_color", fallback_tint)
-	bar.material = mat
-	return mat
 
 func _connect_to_player() -> void:
 	await get_tree().process_frame
@@ -122,9 +105,6 @@ func _process(delta: float) -> void:
 			background_shake.position = Vector2.ZERO
 		if heart_shake.position != heart_base_pos:
 			heart_shake.position = heart_base_pos
-			
-	# Update heartbeat santai saat HP kritis (< 30%)
-	_update_low_hp_pulsation(delta)
 
 ## Memicu getaran pada Health Background & Heart Icon
 func trigger_shake(damage_amount: float = 20.0) -> void:
@@ -160,6 +140,10 @@ func set_health(new_health: float, new_max_health: float = -1.0, animate: bool =
 	var is_damage = current_health < prev_health
 	var damage_amount = prev_health - current_health
 	
+	var pct := current_health / max_health if max_health > 0.0 else 0.0
+	if hp_bar_mat:
+		hp_bar_mat.set_shader_parameter("pulse_intensity", 1.0 if (pct <= 0.30 and current_health > 0.0) else 0.0)
+
 	if not animate:
 		# Update langsung tanpa transisi
 		displayed_hp_ratio = target_ratio
@@ -242,23 +226,6 @@ func _update_hp_text(val: float) -> void:
 		hp_label.modulate = Color(1.0, 0.85, 0.3, 1.0)
 	else:
 		hp_label.modulate = Color(1.0, 0.35, 0.35, 1.0)
-
-var low_hp_time: float = 0.0
-func _update_low_hp_pulsation(delta: float) -> void:
-	var pct = current_health / max_health if max_health > 0.0 else 0.0
-	if pct <= 0.30 and current_health > 0.0:
-		low_hp_time += delta * 6.5
-		var pulse = (sin(low_hp_time) * 0.5 + 0.5)
-		if hp_bar_mat:
-			hp_bar_mat.set_shader_parameter("pulse_intensity", pulse)
-		if current_shake_time <= 0.0 and heart_shake:
-			# Denyut halus jantung saat darah merah kritis
-			heart_shake.scale = Vector2.ONE * (1.0 + pulse * 0.12)
-	else:
-		if hp_bar_mat:
-			hp_bar_mat.set_shader_parameter("pulse_intensity", 0.0)
-		if current_shake_time <= 0.0 and heart_shake and heart_shake.scale != Vector2.ONE:
-			heart_shake.scale = Vector2.ONE
 
 # Callback sinyal player
 func _on_player_health_changed(curr: float, max_val: float) -> void:

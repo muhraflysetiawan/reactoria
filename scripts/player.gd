@@ -11,7 +11,7 @@ signal gun_ammo_changed(current_ammo: int, max_ammo: int)
 signal gun_reload_state_changed(reloading: bool, duration: float)
 
 ## Controller Karakter 3D untuk Battle Arena Reactoria
-## Dilengkapi animasi Run asli, Idle, Jump, serta Sistem Pedang (Aqua Saber) & Animasi Serangan Combo 3-Hit
+## Mendukung 5 tipe senjata (Sword, Hammer, Spear, Bow, Gun), 4-hit melee combo, parry, dodge, dan lock-on.
 
 @export_group("Movement")
 @export var walk_speed: float = 5.0
@@ -21,7 +21,6 @@ signal gun_reload_state_changed(reloading: bool, duration: float)
 @export var friction: float = 15.0
 
 @export_group("Camera")
-@export var mouse_sensitivity: float = 0.003
 @export var min_pitch: float = -75.0
 @export var max_pitch: float = 60.0
 @export var default_zoom: float = 4.5
@@ -105,7 +104,6 @@ var is_gun_equipped: bool = false
 var gun_ammo: int = 10
 const GUN_MAX_AMMO: int = 10
 var is_reloading: bool = false
-var _ammo_by_weapon: Dictionary = {}
 
 var gravity: float = 15.0
 var spawn_position: Vector3 = Vector3(0, 0.4, -5.0)
@@ -119,14 +117,20 @@ var combo_reset_timer: float = 0.0
 var attack_cooldown_timer: float = 0.2
 var _pending_hit_timer: float = 0.0
 var _pending_hit_data: Dictionary = {}
+var _pending_ranged_timer: float = 0.0
+var _pending_ranged_data: Dictionary = {}
+var _reload_timer: float = 0.0
+var _auto_reload_queued: bool = false
+var _auto_reload_timer: float = 0.0
+var _burn_ticks_left: int = 0
+var _burn_tick_timer: float = 0.0
+var _burn_tick_damage: float = 0.0
+var _burn_tick_interval: float = 1.0
 
 # Bow ADS
 var is_aiming: bool = false
 var _base_zoom: float = 4.5
 var _base_fov: float = 75.0
-var _intro_zoom_offset: float = 2.0
-var _intro_fov_offset: float = 8.0
-var _intro_active: bool = false
 
 # Camera shake
 var shake_intensity: float = 0.0
@@ -175,12 +179,10 @@ func _ready() -> void:
 	
 	if spring_arm:
 		spring_arm.position = shoulder_offset
-		_base_zoom = spring_arm.spring_length
-		spring_arm.spring_length = _base_zoom + _intro_zoom_offset
+		_base_zoom = clampf(default_zoom, min_zoom, max_zoom)
+		spring_arm.spring_length = _base_zoom
 	if camera:
 		_base_fov = camera.fov
-		camera.fov = _base_fov + _intro_fov_offset
-	GameData.on_next_reveal(self, func(): _intro_active = true)
 	
 	floor_snap_length = 0.4
 	floor_max_angle = deg_to_rad(50.0)
@@ -291,7 +293,6 @@ func _setup_sword_weapon() -> void:
 		current_weapon_type = "bow"
 	is_bow_equipped = current_weapon_type == "bow"
 	is_gun_equipped = current_weapon_type == "gun"
-	gun_ammo = int(_ammo_by_weapon.get(weapon_data.get("id", ""), GUN_MAX_AMMO))
 	is_reloading = false
 	if visuals:
 		visuals.rotation.y = 0.0
@@ -381,12 +382,9 @@ func _input(event: InputEvent) -> void:
 func _try_swap_weapon(target_slot: int = -1) -> void:
 	if is_attacking or is_parrying or is_dead or get_tree().paused:
 		return
-	var prev_data: Dictionary = GameData.get_weapon_data()
 	var next_slot: int = (1 - GameData.active_slot) if target_slot < 0 else target_slot
 	if not GameData.switch_slot(next_slot):
 		return
-	if is_gun_equipped:
-		_ammo_by_weapon[prev_data.get("id", "")] = gun_ammo
 	_equip_current_weapon_clean()
 
 func _stop_bow_draw() -> void:
@@ -400,6 +398,9 @@ func _equip_current_weapon_clean() -> void:
 	combo_index = 1
 	is_attacking = false
 	is_reloading = false
+	_reload_timer = 0.0
+	_auto_reload_queued = false
+	_auto_reload_timer = 0.0
 	is_aiming = false
 	_cancel_pending_hit()
 	if sword_attachment and is_instance_valid(sword_attachment):
@@ -414,28 +415,18 @@ func _equip_current_weapon_clean() -> void:
 func _cancel_pending_hit() -> void:
 	_pending_hit_timer = 0.0
 	_pending_hit_data.clear()
+	_pending_ranged_timer = 0.0
+	_pending_ranged_data.clear()
 
 func _physics_process(delta: float) -> void:
 	is_aiming = is_bow_equipped and not is_dead and mouse_captured and Input.is_action_pressed("secondary_action")
 	if crosshair and "is_aiming" in crosshair:
 		crosshair.is_aiming = is_aiming
-	if is_aiming and not _intro_active:
-		_intro_active = true
-	if _intro_active:
-		var decay_speed := 12.0 if is_aiming else 4.2
-		if _intro_zoom_offset > 0.001:
-			_intro_zoom_offset = lerpf(_intro_zoom_offset, 0.0, decay_speed * delta)
-			if _intro_zoom_offset < 0.01:
-				_intro_zoom_offset = 0.0
-		if _intro_fov_offset > 0.001:
-			_intro_fov_offset = lerpf(_intro_fov_offset, 0.0, decay_speed * delta)
-			if _intro_fov_offset < 0.01:
-				_intro_fov_offset = 0.0
 	if camera:
-		var target_fov: float = (bow_ads_fov if is_aiming else _base_fov) + _intro_fov_offset
+		var target_fov: float = bow_ads_fov if is_aiming else _base_fov
 		camera.fov = lerp(camera.fov, target_fov, 12.0 * delta)
 	if spring_arm:
-		var target_zoom: float = (minf(_base_zoom, bow_ads_zoom) if is_aiming else _base_zoom) + _intro_zoom_offset
+		var target_zoom: float = minf(_base_zoom, bow_ads_zoom) if is_aiming else _base_zoom
 		spring_arm.spring_length = lerp(spring_arm.spring_length, target_zoom, 12.0 * delta)
 
 	# Track locked target cleanly
@@ -486,12 +477,40 @@ func _physics_process(delta: float) -> void:
 			var hd := _pending_hit_data
 			_pending_hit_data = {}
 			_detect_sword_hits(hd["dmg"], hd["reach"], hd["step"], hd["aoe360"], hd["kb"], hd["shake"])
-			
+
+	if _pending_ranged_timer > 0.0:
+		_pending_ranged_timer -= delta
+		if _pending_ranged_timer <= 0.0 and not _pending_ranged_data.is_empty():
+			var rd := _pending_ranged_data
+			_pending_ranged_data = {}
+			if rd.get("kind", "") == "bow":
+				_fire_arrow(float(rd["dmg"]), rd["weapon_data"])
+			elif rd.get("kind", "") == "gun":
+				_fire_acid_projectile(float(rd["dmg"]), bool(rd["charged"]), rd["weapon_data"])
+
+	if is_reloading and _reload_timer > 0.0:
+		_reload_timer -= delta
+		if _reload_timer <= 0.0:
+			_finish_gun_reload()
+
+	if _auto_reload_queued:
+		_auto_reload_timer -= delta
+		if _auto_reload_timer <= 0.0 and not is_attacking and not is_dodging and not is_hit and not is_parrying:
+			_auto_reload_queued = false
+			perform_gun_reload()
+
+	if _burn_ticks_left > 0 and not is_dead:
+		_burn_tick_timer -= delta
+		if _burn_tick_timer <= 0.0:
+			_burn_ticks_left -= 1
+			_burn_tick_timer += _burn_tick_interval
+			apply_hazard_damage(_burn_tick_damage)
+
 	if is_attacking:
 		attack_timer -= delta
 		if attack_timer <= 0.0:
 			is_attacking = false
-			if is_reloading:
+			if is_reloading and _reload_timer <= 0.0:
 				is_reloading = false
 				gun_reload_state_changed.emit(false, 0.0)
 
@@ -566,7 +585,7 @@ func _physics_process(delta: float) -> void:
 	_update_animation(delta, is_actually_moving, is_sprinting, input_dir.y)
 
 	if global_position.y < -15.0:
-		respawn()
+		_handle_void_fall()
 
 func _update_animation(_delta: float, is_moving: bool, is_sprinting: bool, input_y: float = 0.0) -> void:
 	if not anim_player:
@@ -757,9 +776,12 @@ func perform_bow_attack() -> void:
 	_stop_bow_draw()
 	bow_draw_player = _play_bow_audio("draw", weapon_data)
 
-	get_tree().create_timer(0.32, false).timeout.connect(
-		func(): _fire_arrow(calculated_damage, weapon_data)
-	)
+	_pending_ranged_timer = 0.32
+	_pending_ranged_data = {
+		"kind": "bow",
+		"dmg": calculated_damage,
+		"weapon_data": weapon_data,
+	}
 
 func _fire_arrow(dmg: float, weapon_data: Dictionary) -> void:
 	_stop_bow_draw()
@@ -783,7 +805,6 @@ func _fire_arrow(dmg: float, weapon_data: Dictionary) -> void:
 	var shoot_dir = _get_aim_direction(spawn_pos)
 	var arrow_col: Color = weapon_data.get("trail_color", Color(0.85, 0.45, 1.0))
 	var sfx_dict: Dictionary = weapon_data.get("bow_sounds", {})
-	var sfx_fly = _load_audio_stream(sfx_dict.get("fly", ""))
 	var sfx_hit = _load_audio_stream(sfx_dict.get("hit", ""))
 
 	_play_bow_audio("release", weapon_data, spawn_pos)
@@ -794,7 +815,7 @@ func _fire_arrow(dmg: float, weapon_data: Dictionary) -> void:
 	parent_scene.add_child(arrow)
 
 	if arrow.has_method("setup"):
-		arrow.setup(spawn_pos, shoot_dir, dmg, 7.0, arrow_col, sfx_fly, sfx_hit, weapon_data)
+		arrow.setup(spawn_pos, shoot_dir, dmg, 7.0, arrow_col, sfx_hit, weapon_data)
 
 	shake_intensity = 0.05
 
@@ -827,18 +848,26 @@ func perform_gun_attack(is_charged: bool = false) -> void:
 	velocity += forward_dir * float(shot["lunge"])
 
 	var calculated_damage = base_attack_power * float(shot["dmg"])
-	get_tree().create_timer(float(shot["delay"]), false).timeout.connect(
-		func(): _fire_acid_projectile(calculated_damage, is_charged, weapon_data)
-	)
+	_auto_reload_queued = false
+	_pending_ranged_timer = float(shot["delay"])
+	_pending_ranged_data = {
+		"kind": "gun",
+		"dmg": calculated_damage,
+		"charged": is_charged,
+		"weapon_data": weapon_data,
+	}
 
 func perform_gun_reload() -> void:
-	if not is_gun_equipped or is_reloading or is_attacking or is_dead or gun_ammo >= GUN_MAX_AMMO:
+	if not is_gun_equipped or is_reloading or is_attacking or is_dodging or is_hit or is_parrying or is_dead or gun_ammo >= GUN_MAX_AMMO:
 		return
 	var weapon_data: Dictionary = GameData.get_weapon_data()
+	_auto_reload_queued = false
+	_auto_reload_timer = 0.0
 	is_reloading = true
 	is_attacking = true
 	attack_timer = 1.25
 	attack_cooldown_timer = 1.25
+	_reload_timer = 1.15
 	gun_reload_state_changed.emit(true, 1.15)
 
 	if anim_player and anim_player.has_animation("MC_GUNRELOAD"):
@@ -847,16 +876,17 @@ func perform_gun_reload() -> void:
 	var sfx_dict: Dictionary = weapon_data.get("gun_sounds", {})
 	var reload_stream = _load_audio_stream(sfx_dict.get("reload", ""))
 	if reload_stream:
-		_play_sfx_3d(reload_stream, global_position, 1.15)
+		_play_sfx_3d(reload_stream, global_position, 1.0)
 
-	get_tree().create_timer(1.15, false).timeout.connect(func():
-		if is_inside_tree() and not is_dead and is_reloading:
-			gun_ammo = GUN_MAX_AMMO
-			is_reloading = false
-			gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
-			gun_reload_state_changed.emit(false, 0.0)
-			print("[Player] Acid Mist Musket reloaded (%d/%d)" % [gun_ammo, GUN_MAX_AMMO])
-	)
+func _finish_gun_reload() -> void:
+	_reload_timer = 0.0
+	if not is_inside_tree() or is_dead or not is_reloading:
+		return
+	gun_ammo = GUN_MAX_AMMO
+	is_reloading = false
+	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+	gun_reload_state_changed.emit(false, 0.0)
+	print("[Player] Acid Mist Musket reloaded (%d/%d)" % [gun_ammo, GUN_MAX_AMMO])
 
 func _fire_acid_projectile(dmg: float, is_charged: bool, weapon_data: Dictionary) -> void:
 	if is_dead or not is_inside_tree():
@@ -879,7 +909,7 @@ func _fire_acid_projectile(dmg: float, is_charged: bool, weapon_data: Dictionary
 	var shoot_key = "charged" if is_charged else "shoot"
 	var shoot_stream = _load_audio_stream(sfx_dict.get(shoot_key, ""))
 	if shoot_stream:
-		_play_sfx_3d(shoot_stream, spawn_pos, 1.25 if is_charged else 1.6)
+		_play_sfx_3d(shoot_stream, spawn_pos, 0.85 if is_charged else 1.0)
 	var sfx_hit = _load_audio_stream(sfx_dict.get("hit", ""))
 
 	var parent_scene = get_parent()
@@ -889,13 +919,14 @@ func _fire_acid_projectile(dmg: float, is_charged: bool, weapon_data: Dictionary
 
 	var knockback = 13.5 if is_charged else 6.5
 	if proj.has_method("setup"):
-		proj.setup(spawn_pos, shoot_dir, dmg, knockback, proj_col, null, sfx_hit, weapon_data)
+		proj.setup(spawn_pos, shoot_dir, dmg, knockback, proj_col, sfx_hit, weapon_data)
 	if is_charged:
 		proj.scale = Vector3(1.6, 1.6, 1.6)
 
 	shake_intensity = 0.14 if is_charged else 0.06
-	if gun_ammo <= 0:
-		get_tree().create_timer(0.32, false).timeout.connect(perform_gun_reload)
+	if gun_ammo <= 0 and not is_reloading:
+		_auto_reload_queued = true
+		_auto_reload_timer = 0.32
 
 func _get_aim_direction(from_pos: Vector3) -> Vector3:
 	if not camera:
@@ -994,10 +1025,12 @@ func _parry_counter() -> void:
 		var dist = global_position.distance_to(enemy.global_position)
 		if dist <= attack_reach * 1.5:
 			# Knockback
-			var push = (enemy.global_position - global_position).normalized()
+			var push_vec: Vector3 = enemy.global_position - global_position
+			push_vec.y = 0.0
+			var push: Vector3 = push_vec.normalized() if push_vec.length_squared() > 0.0001 else -global_transform.basis.z
 			push.y = 0.3
 			if "velocity" in enemy:
-				enemy.velocity += push * 10.0
+				enemy.velocity += push.normalized() * 10.0
 			# Force stagger state (GolemEnemy has _set_state)
 			if enemy.has_method("_set_state"):
 				enemy._set_state(enemy.State.HIT)
@@ -1028,13 +1061,15 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool 
 		var dist = to_enemy.length()
 		
 		if dist <= reach:
+			var zero_xz: bool = to_enemy.length_squared() <= 0.0001
+			var horiz_dir: Vector3 = player_forward if zero_xz else to_enemy.normalized()
 			var can_hit = false
-			if is_360 or combo_step == 3:
-				# Serangan putar/slam 360 derajat penuh mengenai semua musuh di sekeliling
+			if is_360 or combo_step == 3 or zero_xz:
+				# Serangan putar/slam 360 derajat penuh atau posisi berimpit langsung mengenai musuh
 				can_hit = true
 			else:
 				# Kombo arah depan memerlukan musuh berada di busur depan pemain (~130 derajat)
-				var angle = rad_to_deg(player_forward.angle_to(to_enemy.normalized()))
+				var angle = rad_to_deg(player_forward.angle_to(horiz_dir))
 				if angle <= 65.0:
 					can_hit = true
 			
@@ -1044,10 +1079,10 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool 
 				last_hit_pos = enemy.global_position + Vector3(0, 1.2, 0)
 				
 				# Berikan efek knockback
-				var push_dir = to_enemy.normalized()
+				var push_dir = horiz_dir
 				push_dir.y = 0.25
 				if "velocity" in enemy:
-					enemy.velocity += push_dir * kb_power
+					enemy.velocity += push_dir.normalized() * kb_power
 					
 				# Partikel kilat / percikan hantaman pada musuh
 				_spawn_hit_spark(last_hit_pos, spark_col)
@@ -1065,41 +1100,58 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool 
 func _spawn_hit_spark(pos: Vector3, col: Color = Color(0.2, 0.85, 1.0)) -> void:
 	GameData.spawn_spark_burst(get_parent(), pos, col)
 
-func respawn() -> void:
+func _handle_void_fall() -> void:
 	_stop_bow_draw()
-
 	global_position = spawn_position
 	velocity = Vector3.ZERO
-	current_health = max_health
 	is_attacking = false
-	is_reloading = false
-	is_aiming = false
 	is_dodging = false
 	dodge_timer = 0.0
-	dodge_cooldown_timer = 0.0
-	locked_target = null
-	target_lock_changed.emit(null)
-	Engine.time_scale = 1.0
-	_hit_stop_active = false
-	_cancel_pending_hit()
-	_ammo_by_weapon.clear()
-	gun_ammo = GUN_MAX_AMMO
 	is_parrying = false
-	is_hit = false
-	hit_timer = 0.0
-	is_dead = false
-	combo_index = 1
-	_update_crosshair_visibility()
-	health_changed.emit(current_health, max_health)
-	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
-	gun_reload_state_changed.emit(false, 0.0)
-	_update_heartbeat_audio()
+	_cancel_pending_hit()
+	if is_reloading:
+		is_reloading = false
+		_reload_timer = 0.0
+		gun_reload_state_changed.emit(false, 0.0)
+	apply_hazard_damage(20.0)
 
-func heal(amount: float) -> void:
-	current_health = min(max_health, current_health + amount)
-	print("[Player] Menyembuhkan HP! HP tersisa: ", current_health)
+func apply_burn(damage_per_tick: float, ticks: int = 3, interval: float = 1.0) -> void:
+	if is_dead or ticks <= 0:
+		return
+	_burn_tick_damage = damage_per_tick
+	_burn_tick_interval = maxf(0.1, interval)
+	_burn_ticks_left = ticks
+	_burn_tick_timer = _burn_tick_interval
+
+func apply_hazard_damage(amount: float) -> void:
+	if is_dead:
+		return
+	current_health = max(0.0, current_health - amount)
+	shake_intensity = 0.08
+	damaged.emit(amount)
 	health_changed.emit(current_health, max_health)
 	_update_heartbeat_audio()
+	if current_health <= 0.0:
+		_trigger_death()
+
+func _trigger_death() -> void:
+	is_dead = true
+	is_attacking = false
+	is_reloading = false
+	_reload_timer = 0.0
+	_auto_reload_queued = false
+	_burn_ticks_left = 0
+	is_aiming = false
+	_stop_bow_draw()
+	_cancel_pending_hit()
+	_update_crosshair_visibility()
+	gun_reload_state_changed.emit(false, 0.0)
+	if anim_player and anim_player.has_animation("MC_DEAD"):
+		anim_player.play("MC_DEAD", 0.1)
+		if not anim_player.animation_finished.is_connected(_on_death_anim_finished):
+			anim_player.animation_finished.connect(_on_death_anim_finished, CONNECT_ONE_SHOT)
+	else:
+		died.emit()
 
 func take_damage(amount: float) -> void:
 	if is_dead or is_dodging:
@@ -1122,21 +1174,12 @@ func take_damage(amount: float) -> void:
 	current_health = max(0.0, current_health - amount)
 	print("[Player] Terkena serangan! HP tersisa: ", current_health)
 	shake_intensity = 0.12
+	_play_sfx_3d(SFX_PARRY, global_position + Vector3(0, 1.2, 0), 0.65)
 	damaged.emit(amount)
 	health_changed.emit(current_health, max_health)
 	_update_heartbeat_audio()
 	if current_health <= 0.0:
-		is_dead = true
-		is_reloading = false
-		is_aiming = false
-		_cancel_pending_hit()
-		_update_crosshair_visibility()
-		gun_reload_state_changed.emit(false, 0.0)
-		if anim_player and anim_player.has_animation("MC_DEAD"):
-			anim_player.play("MC_DEAD", 0.1)
-			anim_player.animation_finished.connect(_on_death_anim_finished, CONNECT_ONE_SHOT)
-		else:
-			died.emit()
+		_trigger_death()
 	else:
 		_play_hit_reaction(amount)
 
@@ -1162,9 +1205,11 @@ func _play_hit_reaction(amount: float) -> void:
 		# Batalkan status menyerang jika terkena stagger berat
 		if amount >= 20.0:
 			is_attacking = false
+			_stop_bow_draw()
 			_cancel_pending_hit()
 			if is_reloading:
 				is_reloading = false
+				_reload_timer = 0.0
 				gun_reload_state_changed.emit(false, 0.0)
 		anim_player.play(hit_anim, 0.06)
 
@@ -1184,6 +1229,7 @@ func perform_dodge() -> void:
 	_dodge_dir = move_dir if move_dir != Vector3.ZERO else -global_transform.basis.z
 
 	is_attacking = false
+	_stop_bow_draw()
 	_cancel_pending_hit()
 	is_dodging = true
 	dodge_timer = dodge_duration
@@ -1246,6 +1292,19 @@ func trigger_hit_stop(duration: float = 0.045, time_scale: float = 0.18) -> void
 		Engine.time_scale = 1.0
 		_hit_stop_active = false
 	)
+
+func get_hud_state() -> Dictionary:
+	return {
+		"dodge_cooldown": dodge_cooldown_timer,
+		"attack_cooldown": attack_cooldown_timer,
+		"is_bow": is_bow_equipped,
+		"is_gun": is_gun_equipped,
+		"is_aiming": is_aiming,
+		"is_reloading": is_reloading,
+		"gun_ammo": gun_ammo,
+		"gun_max_ammo": GUN_MAX_AMMO,
+		"locked_target": locked_target,
+	}
 
 func capture_mouse() -> void:
 	Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)

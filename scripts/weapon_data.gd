@@ -6,23 +6,14 @@ const STARTER_ELEMENTS: Array[String] = ["H", "O", "Mg", "C"]
 const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
 const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
 const MENU_BGM := preload("res://assets/audio/main-menu/main-menu.mp3")
-const SFX_TRANS_WIPE := preload("res://assets/audio/sword_swing1.wav")
-const SFX_TRANS_PORTAL := preload("res://assets/audio/water_sword/charged-slash.mp3")
 const TRANSITION_SHADER := preload("res://shaders/scene_transition.gdshader")
 const UI_FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
 const UI_FONT_MEDIUM := preload("res://assets/fonts/Cinzel-Medium.ttf")
 
-signal transition_revealing
-
-const STYLE_MODES: Dictionary = {
-	"fade": 0,
-	"wipe": 1,
-	"portal": 2,
-}
-const STYLE_EDGE_COLORS: Dictionary = {
-	"fade": Color(0.55, 0.50, 0.40, 0.80),
-	"wipe": Color(0.55, 0.50, 0.40, 0.95),
-	"portal": Color(0.40, 0.72, 0.65, 1.0),
+const TRANSITION_STYLES: Dictionary = {
+	"fade": {"mode": 0, "edge": Color(0.55, 0.50, 0.40, 0.80)},
+	"wipe": {"mode": 1, "edge": Color(0.55, 0.50, 0.40, 0.95)},
+	"portal": {"mode": 2, "edge": Color(0.40, 0.72, 0.65, 1.0)},
 }
 
 # Loadout 2-slot dan ID senjata aktif dari Combine Screen
@@ -47,10 +38,8 @@ var stage_best_times: Dictionary = {}
 var unlocked_elements: Array[String] = ["H", "O", "Mg", "C"]
 var persistence_enabled: bool = true
 var save_path: String = SAVE_PATH
-var last_unlocked_stage_for_anim: int = -1
 
 var _is_transitioning: bool = false
-var _is_revealing: bool = false
 var _transition_layer: CanvasLayer = null
 var _transition_rect: ColorRect = null
 var _banner_box: VBoxContainer = null
@@ -58,7 +47,7 @@ var _banner_title: Label = null
 var _banner_sub: Label = null
 var _menu_bgm: AudioStreamPlayer = null
 var _bgm_tween: Tween = null
-var _trans_sfx: AudioStreamPlayer = null
+var _spark_mesh_cache: Dictionary = {}
 
 
 func _ready() -> void:
@@ -96,8 +85,6 @@ const WEAPONS: Array[Dictionary] = [
 		"color": Color(0.2, 0.7, 1.0),
 		"trail_color": Color(0.2, 0.85, 1.0),
 		"particle_color": Color(0.3, 0.9, 1.0),
-		"trail_base": Vector3(0.08, 0.15, 0.0),
-		"trail_tip": Vector3(-0.39, 1.02, 0.0),
 		"sounds": [
 			"res://assets/audio/water_sword/thrust-slash.mp3",
 			"res://assets/audio/water_sword/sword-slash.mp3",
@@ -124,8 +111,8 @@ const WEAPONS: Array[Dictionary] = [
 		"trail_color": Color(0.85, 0.45, 1.0),
 		"particle_color": Color(0.9, 0.55, 1.0),
 		"bow_sounds": {
-			"draw": "res://assets/audio/bow/bow_loading.mp3",
-			"release": "res://assets/audio/bow/arrow_release.mp3",
+			"draw": "res://assets/audio/bow/bow_loading.MP3",
+			"release": "res://assets/audio/bow/arrow_release.MP3",
 			"hit": "res://assets/audio/sword_hit.wav"
 		},
 	},
@@ -147,9 +134,9 @@ const WEAPONS: Array[Dictionary] = [
 		"trail_color": Color(0.25, 1.0, 0.35),
 		"particle_color": Color(0.35, 1.0, 0.45),
 		"gun_sounds": {
-			"shoot": "res://assets/audio/water_sword/charged-slash.mp3",
-			"charged": "res://assets/audio/water_sword/charged-up-sword-slash.mp3",
-			"reload": "res://assets/audio/bow/bow_loading.mp3",
+			"shoot": "res://assets/audio/gun/gun-hcl-shoot.mp3",
+			"charged": "res://assets/audio/gun/gun-hcl-shoot.mp3",
+			"reload": "res://assets/audio/gun/gun-hcl-reload.mp3",
 			"hit": "res://assets/audio/sword_hit.wav"
 		},
 	},
@@ -169,12 +156,12 @@ const WEAPONS: Array[Dictionary] = [
 		"trail_color": Color(1.0, 0.6, 0.15),
 		"particle_color": Color(1.0, 0.75, 0.2),
 		"sounds": [
-			"res://assets/audio/sword_swing3.wav",
-			"res://assets/audio/water_sword/charged-up-sword-slash.mp3",
-			"res://assets/audio/sword_swing3.wav",
-			"res://assets/audio/water_sword/charged-slash.mp3",
+			"res://assets/audio/hammer/hammer-mgo.mp3",
+			"res://assets/audio/hammer/hammer-mgo.mp3",
+			"res://assets/audio/hammer/hammer-mgo-heavy.mp3",
+			"res://assets/audio/hammer/hammer-mgo-heavy.mp3",
 		],
-		"sound_speeds": [0.75, 0.8, 0.7, 0.85],
+		"sound_speeds": [1.05, 0.95, 1.0, 0.9],
 	},
 	{
 		"id": "naoh_spear",
@@ -238,12 +225,12 @@ const WEAPONS: Array[Dictionary] = [
 		"trail_color": Color(1.0, 0.45, 0.1),
 		"particle_color": Color(1.0, 0.55, 0.15),
 		"sounds": [
-			"res://assets/audio/sword_swing3.wav",
-			"res://assets/audio/water_sword/charged-slash.mp3",
-			"res://assets/audio/sword_swing3.wav",
-			"res://assets/audio/water_sword/charged-up-sword-slash.mp3",
+			"res://assets/audio/hammer/hammer-mgo.mp3",
+			"res://assets/audio/hammer/hammer-mgo.mp3",
+			"res://assets/audio/hammer/hammer-mgo-heavy.mp3",
+			"res://assets/audio/hammer/hammer-mgo-heavy.mp3",
 		],
-		"sound_speeds": [0.7, 0.75, 0.7, 0.8],
+		"sound_speeds": [0.9, 0.85, 0.85, 0.8],
 	},
 	{
 		"id": "cif3_spear",
@@ -261,12 +248,12 @@ const WEAPONS: Array[Dictionary] = [
 		"trail_color": Color(0.15, 0.95, 0.85),
 		"particle_color": Color(0.25, 1.0, 0.9),
 		"sounds": [
-			"res://assets/audio/spear/naoh/spear-thrust1-naoh.mp3",
-			"res://assets/audio/spear/naoh/spear-thrust2-naoh.mp3",
-			"res://assets/audio/spear/naoh/spear-sweep-naoh.mp3",
-			"res://assets/audio/spear/naoh/spear-pierce-naoh.mp3",
+			"res://assets/audio/spear/spear-thrust1.mp3",
+			"res://assets/audio/spear/spear-thrust2.mp3",
+			"res://assets/audio/spear/spear-sweep.mp3",
+			"res://assets/audio/spear/spear-pierce.mp3",
 		],
-		"sound_speeds": [2.3, 1.6, 2.4, 1.4],
+		"sound_speeds": [1.1, 1.05, 1.15, 1.0],
 	},
 ]
 
@@ -326,6 +313,7 @@ func set_loadout(slot0_id: String, slot1_id: String = "") -> void:
 	loadout_weapons.assign([slot0_id, slot1_id])
 	active_slot = 0
 	selected_weapon_id = slot0_id
+	save_campaign_progress()
 
 func get_slot_weapon_id(slot_idx: int) -> String:
 	if slot_idx >= 0 and slot_idx < loadout_weapons.size():
@@ -548,7 +536,6 @@ func complete_current_stage(clear_time_sec: float) -> Dictionary:
 	if next_idx < CAMPAIGN_STAGES.size() and next_idx > highest_unlocked_stage:
 		highest_unlocked_stage = next_idx
 		newly_unlocked_stage = next_idx
-		last_unlocked_stage_for_anim = newly_unlocked_stage
 
 	var newly_unlocked_elements: Array[String] = []
 	for el: String in stage.get("unlock_elements", []):
@@ -591,6 +578,9 @@ func save_campaign_progress() -> void:
 	cfg.set_value("campaign", "cleared_stages", cleared_stages.duplicate())
 	cfg.set_value("campaign", "stage_best_times", stage_best_times.duplicate())
 	cfg.set_value("campaign", "unlocked_elements", unlocked_elements.duplicate())
+	cfg.set_value("settings", "master_volume", master_volume)
+	cfg.set_value("settings", "mouse_sensitivity", mouse_sensitivity)
+	cfg.set_value("settings", "loadout_weapons", loadout_weapons.duplicate())
 	cfg.save(save_path)
 
 
@@ -614,6 +604,11 @@ func load_campaign_progress() -> void:
 			var sym := str(el)
 			if not sym.is_empty() and not unlocked_elements.has(sym):
 				unlocked_elements.append(sym)
+	apply_master_volume(float(cfg.get_value("settings", "master_volume", master_volume)))
+	mouse_sensitivity = clampf(float(cfg.get_value("settings", "mouse_sensitivity", mouse_sensitivity)), 0.0005, 0.02)
+	var loaded_loadout = cfg.get_value("settings", "loadout_weapons", loadout_weapons)
+	if loaded_loadout is Array and loaded_loadout.size() >= 2:
+		loadout_weapons.assign([str(loaded_loadout[0]), str(loaded_loadout[1])])
 	sanitize_loadout_for_unlocks()
 
 
@@ -627,87 +622,6 @@ func attach_ui_sfx(host: Node) -> Array[AudioStreamPlayer]:
 	click.stream = SFX_CLICK
 	host.add_child(click)
 	return [hover, click]
-
-
-func connect_shader_button(btn: Button, frame: ColorRect, hover_sfx: AudioStreamPlayer = null) -> void:
-	btn.mouse_entered.connect(func():
-		if not btn.disabled:
-			if hover_sfx:
-				hover_sfx.play()
-			_animate_button_hover(frame, 1.0)
-	)
-	btn.mouse_exited.connect(func():
-		if not btn.has_focus():
-			_animate_button_hover(frame, 0.0)
-	)
-	btn.focus_entered.connect(func():
-		if not btn.disabled:
-			_animate_button_hover(frame, 1.0)
-	)
-	btn.focus_exited.connect(func():
-		if not btn.is_hovered():
-			_animate_button_hover(frame, 0.0)
-	)
-
-
-func _animate_button_hover(frame: ColorRect, target: float) -> void:
-	if not is_instance_valid(frame):
-		return
-	if frame.has_meta("_hover_tw"):
-		var prev_tw = frame.get_meta("_hover_tw")
-		if prev_tw is Tween and prev_tw.is_running():
-			prev_tw.kill()
-	var mat := frame.material as ShaderMaterial
-	if mat == null:
-		return
-	var raw_hover = mat.get_shader_parameter("hover")
-	var current := float(raw_hover) if raw_hover != null else 0.0
-	var dur := 0.14 if target > 0.5 else 0.2
-	var t := frame.create_tween()
-	t.tween_method(func(v: float): mat.set_shader_parameter("hover", v), current, target, dur)
-	frame.set_meta("_hover_tw", t)
-
-
-func is_transitioning() -> bool:
-	return _is_transitioning
-
-
-func on_next_reveal(host: Node, callback: Callable) -> void:
-	if not _is_transitioning or _is_revealing:
-		callback.call()
-		return
-	transition_revealing.connect(func():
-		if is_instance_valid(host) and host.is_inside_tree():
-			callback.call()
-	, CONNECT_ONE_SHOT)
-
-
-func _play_transition_sfx(style: String) -> void:
-	if _trans_sfx == null or not is_instance_valid(_trans_sfx):
-		_trans_sfx = AudioStreamPlayer.new()
-		_trans_sfx.name = "TransitionSFXPlayer"
-		_trans_sfx.bus = "Master"
-		_trans_sfx.process_mode = Node.PROCESS_MODE_ALWAYS
-		add_child(_trans_sfx)
-	if style == "portal":
-		_trans_sfx.stream = SFX_TRANS_PORTAL
-		_trans_sfx.pitch_scale = 1.15
-		_trans_sfx.volume_db = -14.0
-	elif style == "wipe":
-		_trans_sfx.stream = SFX_TRANS_WIPE
-		_trans_sfx.pitch_scale = 0.88
-		_trans_sfx.volume_db = -16.0
-	else:
-		_trans_sfx.stream = SFX_TRANS_WIPE
-		_trans_sfx.pitch_scale = 0.72
-		_trans_sfx.volume_db = -20.0
-	_trans_sfx.play()
-
-
-func consume_last_unlocked_stage_anim() -> int:
-	var idx := last_unlocked_stage_for_anim
-	last_unlocked_stage_for_anim = -1
-	return idx
 
 
 func ensure_menu_bgm_playing() -> void:
@@ -764,9 +678,7 @@ func _ensure_transition_overlay() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = TRANSITION_SHADER
 	mat.set_shader_parameter("bg_color", Color(0.078, 0.078, 0.11, 1.0))
-	mat.set_shader_parameter("edge_color", Color(0.40, 0.72, 0.65, 1.0))
 	mat.set_shader_parameter("progress", 0.0)
-	mat.set_shader_parameter("mode", 0)
 	_transition_rect.material = mat
 	_transition_layer.add_child(_transition_rect)
 
@@ -814,16 +726,15 @@ func reload_scene_with_transition(duration: float = 0.38, style: String = "fade"
 
 func _run_transition_sequence(swap_cb: Callable, style: String, duration: float, banner_title: String, banner_subtitle: String) -> void:
 	_is_transitioning = true
-	_is_revealing = false
 	_ensure_transition_overlay()
-	_play_transition_sfx(style)
 
 	var vp := get_viewport()
 	var vp_size := vp.get_visible_rect().size if vp else Vector2(1280.0, 720.0)
+	var cfg: Dictionary = TRANSITION_STYLES.get(style, TRANSITION_STYLES["fade"])
 	var mat := _transition_rect.material as ShaderMaterial
 	if mat:
-		mat.set_shader_parameter("mode", int(STYLE_MODES.get(style, 0)))
-		mat.set_shader_parameter("edge_color", STYLE_EDGE_COLORS.get(style, Color(0.55, 0.50, 0.40, 0.80)))
+		mat.set_shader_parameter("mode", int(cfg["mode"]))
+		mat.set_shader_parameter("edge_color", cfg["edge"])
 		mat.set_shader_parameter("aspect", vp_size.x / maxf(1.0, vp_size.y))
 		mat.set_shader_parameter("progress", 0.0)
 
@@ -861,15 +772,10 @@ func _run_transition_sequence(swap_cb: Callable, style: String, duration: float,
 	get_tree().paused = false
 	swap_cb.call()
 	await get_tree().process_frame
-	if is_inside_tree():
-		await get_tree().process_frame
 
 	if not is_inside_tree():
 		_finish_transition_cleanup()
 		return
-
-	_is_revealing = true
-	transition_revealing.emit()
 
 	var open_dur := clampf(duration * 0.96, 0.30, 0.54)
 	var tw_open := _transition_layer.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_parallel(true)
@@ -892,7 +798,6 @@ func _finish_transition_cleanup() -> void:
 		_banner_box.modulate.a = 0.0
 	if is_instance_valid(_transition_layer):
 		_transition_layer.visible = false
-	_is_revealing = false
 	_is_transitioning = false
 
 
@@ -917,17 +822,21 @@ func spawn_spark_burst(parent_node: Node, pos: Vector3, col: Color, amount: int 
 	spark.initial_velocity_min = speed_min
 	spark.initial_velocity_max = speed_max
 
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = col
-	mat.emission_enabled = true
-	mat.emission = col
-	mat.emission_energy_multiplier = emission_energy
+	var cache_key := "%s|%.3f|%.1f" % [col.to_html(), radius, emission_energy]
+	var sphere: SphereMesh = _spark_mesh_cache.get(cache_key)
+	if sphere == null:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = col
+		mat.emission_enabled = true
+		mat.emission = col
+		mat.emission_energy_multiplier = emission_energy
 
-	var sphere := SphereMesh.new()
-	sphere.radius = radius
-	sphere.height = radius * 2.0
-	sphere.material = mat
+		sphere = SphereMesh.new()
+		sphere.radius = radius
+		sphere.height = radius * 2.0
+		sphere.material = mat
+		_spark_mesh_cache[cache_key] = sphere
 	spark.mesh = sphere
 
 	var tree := parent_node.get_tree()

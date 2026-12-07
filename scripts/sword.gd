@@ -11,9 +11,6 @@ class_name SwordWeapon
 @export_group("Slash Trail Settings")
 @export var trail_color: Color = Color(0.2, 0.85, 1.0)
 @export var trail_duration: float = 0.22
-@export var use_custom_trail_points: bool = false
-@export var custom_trail_base: Vector3 = Vector3.ZERO
-@export var custom_trail_tip: Vector3 = Vector3.ZERO
 
 @export_group("Particle Settings")
 @export var particle_color: Color = Color(0.3, 0.9, 1.0)
@@ -21,6 +18,9 @@ class_name SwordWeapon
 
 # Referensi Node (bisa ada di scene atau dibuat dinamis)
 var sword_mesh: MeshInstance3D = null
+var _weapon_meshes: Array[MeshInstance3D] = []
+var _weapon_local_aabb: AABB = AABB()
+var _has_weapon_aabb: bool = false
 var aura_particles: CPUParticles3D = null
 var audio_swing: AudioStreamPlayer3D = null
 var audio_hit: AudioStreamPlayer3D = null
@@ -33,18 +33,35 @@ var sound_speed_multipliers: Array[float] = []
 var is_slashing: bool = false
 var slash_timer: float = 0.0
 var trail_mesh_inst: MeshInstance3D = null
+var _trail_mesh: ImmediateMesh = null
 var trail_points: Array[Dictionary] = [] # Array dari {base: Vector3, tip: Vector3, time: float}
 var trail_material: StandardMaterial3D = null
 
 func _ready() -> void:
-	# Cari node di scene tree jika sudah ada
 	for m in find_children("", "MeshInstance3D", true, false):
-		if m.name != "SwordTrail":
-			sword_mesh = m
-			break
+		if m.name != "SwordTrail" and m is MeshInstance3D:
+			var mi := m as MeshInstance3D
+			_weapon_meshes.append(mi)
+			var local_aabb := _local_transform_to_self(mi) * mi.get_aabb()
+			if not _has_weapon_aabb:
+				_weapon_local_aabb = local_aabb
+				_has_weapon_aabb = true
+			else:
+				_weapon_local_aabb = _weapon_local_aabb.merge(local_aabb)
+	if not _weapon_meshes.is_empty():
+		sword_mesh = _weapon_meshes[0]
 	aura_particles = get_node_or_null("AuraParticles") as CPUParticles3D
 	audio_swing = get_node_or_null("AudioSwing") as AudioStreamPlayer3D
 	audio_hit = get_node_or_null("AudioHit") as AudioStreamPlayer3D
+
+func _local_transform_to_self(node: Node3D) -> Transform3D:
+	var xform := Transform3D.IDENTITY
+	var cur: Node = node
+	while cur != null and cur != self:
+		if cur is Node3D:
+			xform = (cur as Node3D).transform * xform
+		cur = cur.get_parent()
+	return xform
 
 
 ## -------------------------------------------------------------
@@ -57,9 +74,7 @@ func setup_weapon_effects(config: Dictionary = {}) -> void:
 	# 1. Konfigurasi Efek Tebasan (Slash Trail)
 	var t_col: Color = config.get("trail_color", config.get("color", trail_color))
 	var t_dur: float = config.get("trail_duration", trail_duration)
-	var t_base = config.get("trail_base", null)
-	var t_tip = config.get("trail_tip", null)
-	setup_slash_effect(t_col, t_dur, t_base, t_tip)
+	setup_slash_effect(t_col, t_dur)
 
 	# 2. Konfigurasi Efek Partikel (Aura Glow)
 	var p_col: Color = config.get("particle_color", config.get("color", particle_color))
@@ -75,16 +90,9 @@ func setup_weapon_effects(config: Dictionary = {}) -> void:
 ## -------------------------------------------------------------
 ## 2. FUNGSI EFEK TEBASAN (Slash Trail VFX)
 ## -------------------------------------------------------------
-func setup_slash_effect(col: Color, duration: float = 0.22, base_pos = null, tip_pos = null) -> void:
+func setup_slash_effect(col: Color, duration: float = 0.22) -> void:
 	trail_color = col
 	trail_duration = duration
-
-	if base_pos != null and tip_pos != null and base_pos is Vector3 and tip_pos is Vector3:
-		custom_trail_base = base_pos
-		custom_trail_tip = tip_pos
-		use_custom_trail_points = true
-	else:
-		use_custom_trail_points = false
 
 	if not trail_mesh_inst:
 		trail_mesh_inst = get_node_or_null("SwordTrail") as MeshInstance3D
@@ -181,12 +189,11 @@ func setup_particle_effect(col: Color, amount: int = 16) -> void:
 	aura_particles.initial_velocity_max = 0.5
 	aura_particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
 
-	# Sesuaikan dimensi emisi partikel dengan ukuran senjata
-	if sword_mesh:
-		var aabb: AABB = sword_mesh.get_aabb()
-		var longest: float = aabb.get_longest_axis_size()
+	# Sesuaikan dimensi emisi partikel dengan ukuran penuh seluruh mesh senjata
+	if _has_weapon_aabb:
+		var longest: float = _weapon_local_aabb.get_longest_axis_size()
 		aura_particles.emission_box_extents = Vector3(longest * 0.12, longest * 0.45, longest * 0.12)
-		aura_particles.position = aabb.get_center()
+		aura_particles.position = _weapon_local_aabb.get_center()
 	else:
 		aura_particles.emission_box_extents = Vector3(0.08, 0.5, 0.04)
 		aura_particles.position = Vector3(0, 0.5, 0)
@@ -265,16 +272,12 @@ func _process(delta: float) -> void:
 		var current_base: Vector3 = Vector3.ZERO
 		var current_tip: Vector3 = Vector3.ZERO
 
-		if use_custom_trail_points:
-			current_base = to_global(custom_trail_base)
-			current_tip = to_global(custom_trail_tip)
-		elif sword_mesh:
-			var aabb: AABB = sword_mesh.get_aabb()
-			var center: Vector3 = aabb.get_center()
+		if _has_weapon_aabb:
+			var center: Vector3 = _weapon_local_aabb.get_center()
 			var offset := Vector3.ZERO
-			offset[aabb.get_longest_axis_index()] = aabb.get_longest_axis_size() * 0.45
-			current_base = sword_mesh.to_global(center - offset)
-			current_tip = sword_mesh.to_global(center + offset)
+			offset[_weapon_local_aabb.get_longest_axis_index()] = _weapon_local_aabb.get_longest_axis_size() * 0.45
+			current_base = to_global(center - offset)
+			current_tip = to_global(center + offset)
 		else:
 			current_base = to_global(Vector3.ZERO)
 			current_tip = to_global(Vector3(0, 1.0, 0))
@@ -300,12 +303,14 @@ func _process(delta: float) -> void:
 func _render_trail() -> void:
 	if not trail_mesh_inst:
 		return
+	if _trail_mesh == null:
+		_trail_mesh = ImmediateMesh.new()
+		trail_mesh_inst.mesh = _trail_mesh
+	_trail_mesh.clear_surfaces()
 	if trail_points.size() < 2:
-		trail_mesh_inst.mesh = null
 		return
 
-	var imm_mesh = ImmediateMesh.new()
-	imm_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	_trail_mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 
 	var total = trail_points.size()
 	for idx in range(total):
@@ -316,13 +321,12 @@ func _render_trail() -> void:
 		var alpha = sin(life_ratio * PI * 0.5) * (1.0 - t * 0.7)
 		var vert_color = Color(trail_color.r, trail_color.g, trail_color.b, alpha * 0.85)
 
-		imm_mesh.surface_set_color(vert_color)
-		imm_mesh.surface_set_uv(Vector2(t, 0.0))
-		imm_mesh.surface_add_vertex(p["base"])
+		_trail_mesh.surface_set_color(vert_color)
+		_trail_mesh.surface_set_uv(Vector2(t, 0.0))
+		_trail_mesh.surface_add_vertex(p["base"])
 
-		imm_mesh.surface_set_color(vert_color)
-		imm_mesh.surface_set_uv(Vector2(t, 1.0))
-		imm_mesh.surface_add_vertex(p["tip"])
+		_trail_mesh.surface_set_color(vert_color)
+		_trail_mesh.surface_set_uv(Vector2(t, 1.0))
+		_trail_mesh.surface_add_vertex(p["tip"])
 
-	imm_mesh.surface_end()
-	trail_mesh_inst.mesh = imm_mesh
+	_trail_mesh.surface_end()

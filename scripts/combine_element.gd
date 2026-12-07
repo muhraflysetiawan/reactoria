@@ -6,6 +6,22 @@ const CAMPAIGN_MAP_SCENE := "res://scenes/campaign_map.tscn"
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
 const FONT_MEDIUM := preload("res://assets/fonts/Cinzel-Medium.ttf")
+const FLASK_ICON := preload("res://assets/ui/campaign/elements/alchemy_flask.svg")
+
+const WEAPON_TYPE_LABELS: Dictionary = {
+	"sword": "Pedang",
+	"hammer": "Palu",
+	"spear": "Tombak",
+	"bow": "Busur",
+	"gun": "Senapan",
+}
+const GOLEM_NAMES: Dictionary = {
+	0: "Tanah",
+	1: "Es",
+	2: "Lava",
+	3: "Petir",
+	4: "Angin",
+}
 
 const ELEMENT_TABLE_FIELDS: Array[Dictionary] = [
 	{"key": "atomic_number", "label": "Nomor Atom", "suffix": ""},
@@ -40,6 +56,7 @@ const ELEMENT_TABLE_FIELDS: Array[Dictionary] = [
 @onready var result_formula: Label = %ResultFormula
 @onready var candidate_row: HBoxContainer = %CandidateRow
 @onready var result_desc: Label = %ResultDesc
+@onready var codex_button: Button = %CodexButton
 
 # Modal Info Unsur
 @onready var info_modal: Control = %InfoModal
@@ -47,7 +64,9 @@ const ELEMENT_TABLE_FIELDS: Array[Dictionary] = [
 @onready var info_icon: TextureRect = %InfoIcon
 @onready var info_title: Label = %InfoTitle
 @onready var info_close_btn: Button = %InfoCloseBtn
+@onready var desc_header: Label = %DescHeader
 @onready var info_desc: Label = %InfoDesc
+@onready var table_header: Label = %TableHeader
 @onready var info_table_vbox: VBoxContainer = %InfoTableVBox
 @onready var info_empty_table_label: Label = %InfoEmptyTableLabel
 
@@ -66,17 +85,12 @@ var _loadout_slots: Array[String] = ["", ""]
 var _editing_slot: int = 0
 var _saved_current_recipe: bool = false
 var _stage_banner_label: Label = null
-var _rune_burst_speed: float = 0.0
-var _bg_overlay: TextureRect = null
-var _bg_tween: Tween = null
-var _current_bg_path: String = "res://assets/ui/campaign/combine-element-2.jpeg"
 
 func _ready() -> void:
 	GameData.ensure_menu_bgm_playing()
 	var sfx := GameData.attach_ui_sfx(self)
 	_sfx_hover = sfx[0]
 	_sfx_click = sfx[1]
-	_init_bg_crossfade()
 	_init_info_modal()
 	GameData.sanitize_loadout_for_unlocks()
 	_build_stage_banner()
@@ -86,67 +100,10 @@ func _ready() -> void:
 		_loadout_slots[i] = GameData.get_slot_weapon_id(i)
 	_editing_slot = 0
 	save_slot_button.pressed.connect(_on_save_slot_pressed)
+	codex_button.pressed.connect(_show_reaction_codex)
+	codex_button.mouse_entered.connect(func(): _sfx_hover.play())
 	rune_circle_bg.resized.connect(func(): rune_circle_bg.pivot_offset = rune_circle_bg.size * 0.5)
 	_update_display()
-	_prepare_entrance()
-	call_deferred("_register_reveal")
-
-
-func _init_bg_crossfade() -> void:
-	if bg == null or bg.get_parent() == null:
-		return
-	_bg_overlay = TextureRect.new()
-	_bg_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_bg_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bg_overlay.expand_mode = bg.expand_mode
-	_bg_overlay.stretch_mode = bg.stretch_mode
-	_bg_overlay.modulate.a = 0.0
-	bg.get_parent().add_child(_bg_overlay)
-	bg.get_parent().move_child(_bg_overlay, bg.get_index() + 1)
-
-
-func _set_background_smooth(tex_path: String) -> void:
-	if tex_path == _current_bg_path:
-		return
-	_current_bg_path = tex_path
-	var next_tex := load(tex_path)
-	if _bg_overlay == null or not is_instance_valid(_bg_overlay):
-		bg.texture = next_tex
-		return
-	if _bg_tween and _bg_tween.is_running():
-		_bg_tween.kill()
-	_bg_overlay.texture = bg.texture
-	_bg_overlay.modulate.a = 1.0
-	bg.texture = next_tex
-	_bg_tween = create_tween()
-	_bg_tween.tween_property(_bg_overlay, "modulate:a", 0.0, 0.35).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_SINE)
-
-
-func _prepare_entrance() -> void:
-	for node_name in ["LeftPanel", "CenterArea", "RightPanel"]:
-		var ctrl := get_node_or_null(node_name) as Control
-		if ctrl:
-			ctrl.modulate.a = 0.0
-
-
-func _register_reveal() -> void:
-	GameData.on_next_reveal(self, _play_entrance)
-
-
-func _play_entrance() -> void:
-	if not is_inside_tree():
-		return
-	var delay_idx := 0
-	for node_name in ["LeftPanel", "CenterArea", "RightPanel"]:
-		var ctrl := get_node_or_null(node_name) as Control
-		if ctrl == null:
-			continue
-		ctrl.pivot_offset = ctrl.size * 0.5
-		ctrl.scale = Vector2(0.98, 0.98)
-		var tw := create_tween().set_parallel(true)
-		tw.tween_property(ctrl, "modulate:a", 1.0, 0.30).set_delay(delay_idx * 0.06).set_ease(Tween.EASE_OUT)
-		tw.tween_property(ctrl, "scale", Vector2.ONE, 0.32).set_delay(delay_idx * 0.06).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
-		delay_idx += 1
 
 
 func _build_stage_banner() -> void:
@@ -348,29 +305,29 @@ func _update_display() -> void:
 	if not matched_weapon.is_empty():
 		result_question.visible = false
 		result_icon.visible = true
-		var elem_info: Dictionary = ElementData.get_info(selected_elements[0])
-		result_icon.texture = load(elem_info["icon"])
+		result_icon.texture = FLASK_ICON
+		result_icon.modulate = matched_weapon["color"]
 		result_name.text = matched_weapon["name"]
 		result_name.add_theme_color_override("font_color", matched_weapon["color"])
-		result_formula.text = "(%s)" % matched_weapon["formula"]
+		result_formula.text = "(%s) • %s" % [matched_weapon["formula"], WEAPON_TYPE_LABELS.get(matched_weapon.get("type", ""), "Senjata")]
 		result_formula.visible = true
 		result_formula.add_theme_color_override("font_color", matched_weapon["color"])
-		result_desc.text = matched_weapon["description"]
+		result_desc.text = _format_weapon_summary(matched_weapon)
 		result_desc.add_theme_color_override("font_color", Color(0.9, 0.9, 0.88))
 		rune_circle_bg.modulate = matched_weapon["color"]
 		save_slot_button.disabled = false
 		combine_button.disabled = false
-		_set_background_smooth("res://assets/ui/campaign/combine-element.jpeg")
+		bg.texture = load("res://assets/ui/campaign/combine-element.jpeg")
 
 		if matched_weapons.size() > 1:
 			candidate_row.visible = true
 			for i in matched_weapons.size():
 				var cand: Dictionary = matched_weapons[i]
 				var btn := Button.new()
-				btn.text = cand["formula"]
+				btn.text = "%s (%s)" % [cand["formula"], WEAPON_TYPE_LABELS.get(cand.get("type", ""), "")]
 				btn.tooltip_text = cand["name"]
 				btn.focus_mode = Control.FOCUS_NONE
-				btn.custom_minimum_size = Vector2(72, 32)
+				btn.custom_minimum_size = Vector2(110, 32)
 				var btn_style := StyleBoxFlat.new()
 				btn_style.set_corner_radius_all(6)
 				btn_style.set_content_margin_all(4)
@@ -403,10 +360,9 @@ func _update_display() -> void:
 
 		if selected_elements.is_empty():
 			result_desc.text = "Gabungkan beberapa unsur untuk menemukan senyawa baru!"
-			_set_background_smooth("res://assets/ui/campaign/combine-element-2.jpeg")
 		else:
 			result_desc.text = "Kombinasi tidak valid! Coba padukan unsur lain."
-			_set_background_smooth("res://assets/ui/campaign/combine-element-2.jpeg")
+		bg.texture = load("res://assets/ui/campaign/combine-element-2.jpeg")
 		result_desc.add_theme_color_override("font_color", Color(0.65, 0.65, 0.65))
 
 func _render_slots() -> void:
@@ -503,7 +459,6 @@ func _on_save_slot_pressed() -> void:
 	if matched_weapon.is_empty():
 		return
 	_sfx_click.play()
-	_rune_burst_speed = 3.0
 	_loadout_slots[_editing_slot] = matched_weapon["id"]
 	_saved_current_recipe = true
 	if _editing_slot == 0 and _loadout_slots[1].is_empty():
@@ -561,7 +516,6 @@ func _on_combine_pressed() -> void:
 	if _loadout_slots[0].is_empty():
 		return
 	_sfx_click.play()
-	_rune_burst_speed = 5.5
 	GameData.set_loadout(_loadout_slots[0], _loadout_slots[1])
 	var banner_title := "ARENA REACTORIA"
 	var banner_sub := ""
@@ -590,8 +544,11 @@ func _on_reset_pressed() -> void:
 	_update_display()
 
 func _unhandled_input(event: InputEvent) -> void:
-	if info_modal.visible and event.is_action_pressed("ui_cancel"):
-		_hide_element_info()
+	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
+		if info_modal.visible:
+			_hide_element_info()
+		else:
+			_on_back_pressed()
 		get_viewport().set_input_as_handled()
 
 func _init_info_modal() -> void:
@@ -601,6 +558,92 @@ func _init_info_modal() -> void:
 			_hide_element_info()
 	)
 
+func _format_weapon_summary(w: Dictionary) -> String:
+	var st_id: String = w.get("status_effect", "")
+	var st_meta: Dictionary = GameData.STATUS_DISPLAY.get(st_id, {})
+	var st_label: String = st_meta.get("label", st_id.to_upper())
+	var dps: float = float(w.get("status_dps", 0.0))
+	var eff_part := "%s (%.0f DPS)" % [st_label, dps] if dps > 0.0 else st_label
+
+	var strong_list: Array[String] = []
+	var matchups: Dictionary = GameData.ELEMENT_MATCHUPS.get(w.get("chem_class", ""), {})
+	for el_idx in matchups:
+		if float(matchups[el_idx]) >= 1.25:
+			strong_list.append(GOLEM_NAMES.get(int(el_idx), "?"))
+	var strong_part := "Kuat vs: %s" % ", ".join(strong_list) if not strong_list.is_empty() else "Netral semua Golem"
+	return "%s\nEfek: %s  |  %s" % [w.get("description", ""), eff_part, strong_part]
+
+func _add_info_row(prop_text: String, val_text: String, row_idx: int) -> void:
+	var row_panel := PanelContainer.new()
+	var row_style := StyleBoxFlat.new()
+	row_style.bg_color = Color(0.12, 0.13, 0.16, 0.7) if row_idx % 2 == 0 else Color(0.08, 0.09, 0.11, 0.7)
+	row_style.content_margin_left = 12
+	row_style.content_margin_right = 12
+	row_style.content_margin_top = 6
+	row_style.content_margin_bottom = 6
+	row_style.set_corner_radius_all(4)
+	row_panel.add_theme_stylebox_override("panel", row_style)
+
+	var row_hbox := HBoxContainer.new()
+	var label_prop := Label.new()
+	label_prop.text = prop_text
+	label_prop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label_prop.add_theme_color_override("font_color", Color(0.7, 0.72, 0.78))
+	label_prop.add_theme_font_size_override("font_size", 12)
+
+	var label_val := Label.new()
+	label_val.text = val_text
+	label_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	label_val.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
+	label_val.add_theme_font_size_override("font_size", 12)
+
+	row_hbox.add_child(label_prop)
+	row_hbox.add_child(label_val)
+	row_panel.add_child(row_hbox)
+	info_table_vbox.add_child(row_panel)
+
+func _show_reaction_codex() -> void:
+	_sfx_click.play()
+	info_title.text = "Panduan Reaksi Kimia"
+	info_title.add_theme_color_override("font_color", Color(0.4, 0.85, 0.75))
+	info_icon.texture = FLASK_ICON
+	info_icon.modulate = Color(0.4, 0.85, 0.75)
+	desc_header.text = "EFEK STATUS SENYAWA"
+	info_desc.text = "• BASAH (H₂O): Melambatkan gerak Golem 15%.\n• KOROSI (HCl): +25% damage masuk + 5 DPS.\n• KAUSTIK (KOH/NaOH): Menurunkan serangan Golem 20%.\n• RAPUH (MgO): +20% damage masuk.\n• TERBAKAR (C₁₀H₈/C₃H₈/ClF₃): 5–8 DPS berkelanjutan."
+	info_desc.add_theme_color_override("font_color", Color(0.88, 0.88, 0.85))
+	table_header.text = "REAKSI BERANTAI & KEUNGGULAN"
+
+	for child in info_table_vbox.get_children():
+		child.queue_free()
+
+	var seen := {}
+	var row_idx := 0
+	for rx in GameData.CHAIN_REACTIONS:
+		var st_lbl: String = GameData.STATUS_DISPLAY.get(rx["primer"], {}).get("label", rx["primer"])
+		var key := "%s+%s" % [st_lbl, rx["incoming"]]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		var extra := " + AoE" if float(rx["aoe"]) > 0.0 else (" + Stagger" if bool(rx["stagger"]) else "")
+		_add_info_row("%s + %s" % [st_lbl, str(rx["incoming"]).capitalize()], "%s (+%d%s)" % [rx["name"], roundi(float(rx["bonus"])), extra], row_idx)
+		row_idx += 1
+
+	for cls in GameData.ELEMENT_MATCHUPS:
+		var strong: Array[String] = []
+		for el_idx in GameData.ELEMENT_MATCHUPS[cls]:
+			if float(GameData.ELEMENT_MATCHUPS[cls][el_idx]) >= 1.25:
+				strong.append(GOLEM_NAMES.get(int(el_idx), "?"))
+		if not strong.is_empty():
+			_add_info_row("Kelas %s" % str(cls).capitalize(), "Efektif vs %s" % ", ".join(strong), row_idx)
+			row_idx += 1
+
+	info_empty_table_label.visible = false
+	info_table_vbox.visible = true
+	info_modal.visible = true
+	info_modal.modulate.a = 0.0
+	var t := create_tween()
+	t.tween_property(info_modal, "modulate:a", 1.0, 0.2).set_ease(Tween.EASE_OUT)
+
 func _show_element_info(el: String) -> void:
 	_sfx_click.play()
 	var info: Dictionary = ElementData.get_info(el)
@@ -609,6 +652,9 @@ func _show_element_info(el: String) -> void:
 	var elem_color: Color = info.get("color", Color(0.95, 0.92, 0.85))
 	info_title.add_theme_color_override("font_color", elem_color)
 	info_icon.texture = load(info.get("icon", ElementData.DEFAULT_ICON))
+	info_icon.modulate = Color.WHITE
+	desc_header.text = "PENJELASAN"
+	table_header.text = "SIFAT & DATA ATOM"
 
 	var desc_text: String = info.get("desc", "").strip_edges()
 	if desc_text.is_empty():
@@ -633,37 +679,7 @@ func _show_element_info(el: String) -> void:
 				val_str += field["suffix"]
 			if key == "phase" and val is String:
 				val_str = val.capitalize()
-
-			var row_panel := PanelContainer.new()
-			var row_style := StyleBoxFlat.new()
-			if row_idx % 2 == 0:
-				row_style.bg_color = Color(0.12, 0.13, 0.16, 0.7)
-			else:
-				row_style.bg_color = Color(0.08, 0.09, 0.11, 0.7)
-			row_style.content_margin_left = 12
-			row_style.content_margin_right = 12
-			row_style.content_margin_top = 6
-			row_style.content_margin_bottom = 6
-			row_style.set_corner_radius_all(4)
-			row_panel.add_theme_stylebox_override("panel", row_style)
-
-			var row_hbox := HBoxContainer.new()
-			var label_prop := Label.new()
-			label_prop.text = field["label"]
-			label_prop.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			label_prop.add_theme_color_override("font_color", Color(0.7, 0.72, 0.78))
-			label_prop.add_theme_font_size_override("font_size", 12)
-
-			var label_val := Label.new()
-			label_val.text = val_str
-			label_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			label_val.add_theme_color_override("font_color", Color(0.95, 0.95, 0.95))
-			label_val.add_theme_font_size_override("font_size", 12)
-
-			row_hbox.add_child(label_prop)
-			row_hbox.add_child(label_val)
-			row_panel.add_child(row_hbox)
-			info_table_vbox.add_child(row_panel)
+			_add_info_row(field["label"], val_str, row_idx)
 			row_idx += 1
 
 	info_empty_table_label.visible = not has_table_data

@@ -106,22 +106,24 @@ func _ready() -> void:
 	_set_state(State.IDLE)
 
 func _apply_elemental_identity() -> void:
-	match element_type:
-		Element.EARTH:
-			golem_title = "Mossback Colossus [Earth]"
-			element_color = Color(0.45, 0.30, 0.16)
-		Element.ICE:
-			golem_title = "Frostcrag Colossus [Ice]"
-			element_color = Color(0.4, 0.85, 1.0)
-		Element.LAVA:
-			golem_title = "Molten Titan [Lava]"
-			element_color = Color(1.0, 0.45, 0.15)
-		Element.LIGHTNING:
-			golem_title = "Stormheart Golem [Lightning]"
-			element_color = Color(1.0, 0.9, 0.25)
-		Element.WIND:
-			golem_title = "Cyan Tempest [Wind]"
-			element_color = Color(0.3, 0.95, 0.85)
+	const DEFAULT_TITLES := {
+		Element.EARTH: "Mossback Colossus [Earth]",
+		Element.ICE: "Frostcrag Colossus [Ice]",
+		Element.LAVA: "Molten Titan [Lava]",
+		Element.LIGHTNING: "Stormheart Golem [Lightning]",
+		Element.WIND: "Cyan Tempest [Wind]",
+	}
+	const DEFAULT_COLORS := {
+		Element.EARTH: Color(0.45, 0.85, 0.35),
+		Element.ICE: Color(0.4, 0.85, 1.0),
+		Element.LAVA: Color(1.0, 0.45, 0.15),
+		Element.LIGHTNING: Color(1.0, 0.9, 0.25),
+		Element.WIND: Color(0.3, 0.95, 0.85),
+	}
+	if golem_title.is_empty() or golem_title == "Stone Colossus":
+		golem_title = DEFAULT_TITLES.get(element_type, "Stone Colossus")
+	if element_color == Color(0.4, 0.85, 0.4):
+		element_color = DEFAULT_COLORS.get(element_type, element_color)
 
 	if label_title:
 		label_title.text = golem_title
@@ -171,14 +173,11 @@ func _update_status_display() -> void:
 func _update_hp_display() -> void:
 	if not label_hp:
 		return
-	var pct = max(0, int((current_health / max_health) * 100.0))
-	var bar_filled = int(pct / 10.0)
-	var bar_empty = 10 - bar_filled
-	var bar_str = "█".repeat(bar_filled) + "░".repeat(bar_empty)
-	label_hp.text = "[%s] %d / %d HP" % [bar_str, int(current_health), int(max_health)]
-	if pct > 50:
+	var pct := maxf(0.0, (current_health / max_health) * 100.0) if max_health > 0.0 else 0.0
+	label_hp.text = "%d / %d HP" % [ceili(current_health), roundi(max_health)]
+	if pct > 50.0:
 		label_hp.modulate = Color(0.3, 0.95, 0.4)
-	elif pct > 25:
+	elif pct > 25.0:
 		label_hp.modulate = Color(1.0, 0.8, 0.2)
 	else:
 		label_hp.modulate = Color(0.95, 0.25, 0.2)
@@ -246,10 +245,10 @@ func _physics_process(delta: float) -> void:
 				var to_target = patrol_target - global_position
 				to_target.y = 0.0
 				var dist = to_target.length()
-				if dist <= 1.2 or state_timer >= 8.0:
+				if dist <= 1.2 or state_timer >= 8.0 or (state_timer >= 1.2 and Vector2(get_real_velocity().x, get_real_velocity().z).length() < 0.25):
 					_set_state(State.IDLE)
 				else:
-					var dir = to_target.normalized()
+					var dir := _steer_direction(to_target.normalized())
 					var spd_mult: float = 0.85 if active_status == "wet" else 1.0
 					velocity.x = dir.x * walk_speed * spd_mult
 					velocity.z = dir.z * walk_speed * spd_mult
@@ -268,7 +267,7 @@ func _physics_process(delta: float) -> void:
 			else:
 				var to_player = player.global_position - global_position
 				to_player.y = 0.0
-				var dir = to_player.normalized()
+				var dir := _steer_direction(to_player.normalized())
 				var spd_mult: float = 0.85 if active_status == "wet" else 1.0
 				velocity.x = dir.x * chase_speed * spd_mult
 				velocity.z = dir.z * chase_speed * spd_mult
@@ -383,7 +382,7 @@ func _set_state(new_state: State) -> void:
 			status_dps = 0.0
 			if label_status:
 				label_status.hide()
-			_play_golem_sfx("res://assets/audio/water_sword/charged-up-sword-slash.MP3", 0.48, 0.0)
+			_play_golem_sfx("res://assets/audio/water_sword/charged-up-sword-slash.mp3", 0.48, 0.0)
 			died.emit(self)
 			collision_layer = 0
 			collision_mask = 1
@@ -443,10 +442,40 @@ func _rotate_towards(target_dir: Vector3, delta: float) -> void:
 	var target_yaw = atan2(-target_dir.x, -target_dir.z)
 	rotation.y = lerp_angle(rotation.y, target_yaw, rotation_speed * delta)
 
+# ponytail: local ray-steering + floor-checked patrol; add NavigationRegion3D if arena gets multi-room mazes.
+func _steer_direction(desired_dir: Vector3) -> Vector3:
+	if desired_dir.length_squared() < 0.001 or not is_inside_tree():
+		return desired_dir
+	var space_state := get_world_3d().direct_space_state
+	if not space_state:
+		return desired_dir
+	var origin := global_position + Vector3(0.0, 1.0, 0.0)
+	var probe_dist := 2.2
+	for deg in [0.0, 35.0, -35.0, 70.0, -70.0]:
+		var cand := desired_dir.rotated(Vector3.UP, deg_to_rad(deg))
+		var q := PhysicsRayQueryParameters3D.create(origin, origin + cand * probe_dist)
+		q.collision_mask = 1
+		q.exclude = [get_rid()]
+		if space_state.intersect_ray(q).is_empty():
+			return cand
+	return desired_dir
+
 func _pick_patrol_target() -> void:
-	var angle = randf() * TAU
-	var dist = randf_range(3.0, patrol_range)
-	patrol_target = spawn_point + Vector3(cos(angle) * dist, 0, sin(angle) * dist)
+	var space_state := get_world_3d().direct_space_state if is_inside_tree() else null
+	for _attempt in 6:
+		var angle := randf() * TAU
+		var dist := randf_range(3.0, patrol_range)
+		var cand := spawn_point + Vector3(cos(angle) * dist, 0.0, sin(angle) * dist)
+		if space_state == null:
+			patrol_target = cand
+			return
+		var q := PhysicsRayQueryParameters3D.create(cand + Vector3(0.0, 2.5, 0.0), cand + Vector3(0.0, -3.0, 0.0))
+		q.collision_mask = 1
+		var hit := space_state.intersect_ray(q)
+		if hit and absf(hit.position.y - spawn_point.y) <= 2.5:
+			patrol_target = Vector3(cand.x, hit.position.y, cand.z)
+			return
+	patrol_target = spawn_point
 
 func _is_player_alive() -> bool:
 	if not is_instance_valid(player):
@@ -511,7 +540,7 @@ func _execute_special_attack() -> void:
 			_execute_thunderstruck(parent_scene)
 
 func _execute_shinra_tensei(parent_scene: Node) -> void:
-	_play_golem_sfx("res://assets/audio/water_sword/charged-up-sword-slash.MP3", 0.6, 2.0)
+	_play_golem_sfx("res://assets/audio/water_sword/charged-up-sword-slash.mp3", 0.6, 2.0)
 	if special_attack_scene:
 		var effect = special_attack_scene.instantiate()
 		parent_scene.add_child(effect)
@@ -694,7 +723,7 @@ func _execute_ice_spike(parent_scene: Node) -> void:
 		var fly_tw = spike.create_tween()
 		fly_tw.tween_property(spike, "global_position", fly_target, 1.0)
 		fly_tw.tween_callback(spike.queue_free)
-	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.MP3", 1.35, -2.0)
+	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.mp3", 1.35, -2.0)
 
 func _execute_throw_lava_ball(parent_scene: Node) -> void:
 	if not special_attack_scene:
@@ -791,17 +820,8 @@ func _execute_throw_lava_ball(parent_scene: Node) -> void:
 			return
 		if body.is_in_group("player") or body == player:
 			_apply_player_hit(body, lava_dmg, throw_dir * 14.0 + Vector3.UP * 3.0)
-			if body.has_method("take_damage"):
-				var burn_tw = body.create_tween()
-				for i in 3:
-					burn_tw.tween_interval(1.0)
-					burn_tw.tween_callback(func():
-						if is_instance_valid(body) and body.has_method("take_damage"):
-							if "is_dead" in body and body.is_dead:
-								burn_tw.kill()
-								return
-							body.take_damage(5.0)
-					)
+			if body.has_method("apply_burn"):
+				body.apply_burn(5.0, 3, 1.0)
 			print("[Golem %s] Lava Ball mengenai player! Damage %d" % [golem_title, int(lava_dmg)])
 		ball.queue_free()
 	)
@@ -810,7 +830,7 @@ func _execute_throw_lava_ball(parent_scene: Node) -> void:
 	fly_tw.tween_property(ball, "global_position", fly_target, 0.9)
 	fly_tw.parallel().tween_property(ball, "rotation:x", ball.rotation.x + PI * 4.0, 0.9)
 	fly_tw.tween_callback(ball.queue_free)
-	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.MP3", 0.65, 0.0, ball.global_position)
+	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.mp3", 0.65, 0.0, ball.global_position)
 
 static var _thunderstruck_anim: Animation = null
 
@@ -855,6 +875,10 @@ func _execute_thunderstruck(parent_scene: Node) -> void:
 		cloud_light.light_energy = 2.5
 
 	await tree.create_timer(0.37, false).timeout
+	if not is_instance_valid(self) or current_state == State.DEAD:
+		if is_instance_valid(effect):
+			effect.queue_free()
+		return
 	if not is_instance_valid(effect):
 		return
 
@@ -1007,7 +1031,7 @@ func _spawn_reaction_burst(col: Color) -> void:
 		return
 	var pos := global_position + Vector3(0, 1.25, 0)
 	GameData.spawn_spark_burst(parent_node, pos, col, 28, 0.55, 0.08, 3.5, 7.5, -2.5, 180.0, 0.95, 4.0, 0.65)
-	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.MP3", 1.35, -4.0, pos)
+	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.mp3", 1.35, -4.0, pos)
 
 func _collect_meshes(node: Node) -> void:
 	if node is MeshInstance3D:
@@ -1050,6 +1074,9 @@ func _spawn_attack_telegraph() -> void:
 	else:
 		_spawn_telegraph_ring(global_position, attack_range * 1.25, current_attack_hit_time, Color(0.95, 0.3, 0.25))
 
+static var _telegraph_mesh_cache: Dictionary = {}
+static var _telegraph_mat_cache: Dictionary = {}
+
 func _spawn_telegraph_ring(pos: Vector3, radius: float, duration: float, col: Color) -> void:
 	if duration <= 0.05 or not is_inside_tree():
 		return
@@ -1066,15 +1093,25 @@ func _spawn_telegraph_ring(pos: Vector3, radius: float, duration: float, col: Co
 		{"height": 0.02, "alpha": 0.18, "scale": 1.0},
 		{"height": 0.03, "alpha": 0.36, "scale": 0.1},
 	]:
-		var mesh := CylinderMesh.new()
-		mesh.top_radius = radius
-		mesh.bottom_radius = radius
-		mesh.height = spec["height"]
-		mesh.radial_segments = 24
-		var mat := StandardMaterial3D.new()
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = Color(col.r, col.g, col.b, spec["alpha"])
+		var mesh_key := "%.2f|%.2f" % [radius, float(spec["height"])]
+		var mesh: CylinderMesh = _telegraph_mesh_cache.get(mesh_key)
+		if mesh == null:
+			mesh = CylinderMesh.new()
+			mesh.top_radius = radius
+			mesh.bottom_radius = radius
+			mesh.height = spec["height"]
+			mesh.radial_segments = 24
+			_telegraph_mesh_cache[mesh_key] = mesh
+
+		var mat_key := "%s|%.2f" % [col.to_html(false), float(spec["alpha"])]
+		var mat: StandardMaterial3D = _telegraph_mat_cache.get(mat_key)
+		if mat == null:
+			mat = StandardMaterial3D.new()
+			mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.albedo_color = Color(col.r, col.g, col.b, spec["alpha"])
+			_telegraph_mat_cache[mat_key] = mat
+
 		var inst := MeshInstance3D.new()
 		inst.mesh = mesh
 		inst.material_override = mat

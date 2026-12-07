@@ -4,17 +4,12 @@ extends Control
 
 # Scene paths — update these when the target scenes are created.
 const CAMPAIGN_SCENE := "res://scenes/campaign_map.tscn"
+const COMBINE_SCENE := "res://scenes/combine_element.tscn"
 
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 
-@onready var campaign_slot: Control = %CampaignSlot
-@onready var creative_slot: Control = %CreativeSlot
-@onready var setting_slot: Control = %SettingSlot
-
-@onready var campaign_frame: ColorRect = %CampaignFrame
-@onready var setting_frame: ColorRect = %SettingFrame
-
 @onready var campaign_button: Button = %CampaignButton
+@onready var creative_button: Button = %CreativeButton
 @onready var setting_button: Button = %SettingButton
 @onready var credit_button: Button = %CreditsButton
 
@@ -33,9 +28,8 @@ func _ready() -> void:
 	_sfx_hover_player = sfx[0]
 	_sfx_click_player = sfx[1]
 
-	# Connect hover & keyboard focus signals for shader animation & sfx
-	GameData.connect_shader_button(campaign_button, campaign_frame, _sfx_hover_player)
-	GameData.connect_shader_button(setting_button, setting_frame, _sfx_hover_player)
+	for btn in [campaign_button, creative_button, setting_button]:
+		btn.mouse_entered.connect(func(): _sfx_hover_player.play())
 
 	settings_panel.closed.connect(func(): setting_button.call_deferred("grab_focus"))
 	credits_close_btn.pressed.connect(_close_credits)
@@ -45,29 +39,17 @@ func _ready() -> void:
 	)
 	campaign_button.call_deferred("grab_focus")
 
-	# Animasi kemunculan tombol disinkronkan dengan pembukaan tirai
-	var slots: Array[Control] = [campaign_slot, creative_slot, setting_slot]
-	for slot in slots:
-		slot.modulate.a = 0.0
-	GameData.on_next_reveal(self, func():
-		for i in slots.size():
-			var slot := slots[i]
-			var target_x := slot.position.x
-			slot.position.x = target_x - 28.0
-			var t := create_tween().set_parallel(true)
-			t.tween_property(slot, "modulate:a", 1.0, 0.36) \
-				.set_delay(i * 0.08).set_ease(Tween.EASE_OUT)
-			t.tween_property(slot, "position:x", target_x, 0.38) \
-				.set_delay(i * 0.08).set_ease(Tween.EASE_OUT) \
-				.set_trans(Tween.TRANS_BACK)
-	)
-
 
 # ---------- Button Callbacks ----------
 
 func _on_campaign_pressed() -> void:
 	_sfx_click_player.play()
 	GameData.fade_to_scene(self, CAMPAIGN_SCENE, 0.42, "fade")
+
+func _on_creative_pressed() -> void:
+	_sfx_click_player.play()
+	GameData.current_stage_index = -1
+	GameData.fade_to_scene(self, COMBINE_SCENE, 0.42, "wipe")
 
 func _on_setting_pressed() -> void:
 	_sfx_click_player.play()

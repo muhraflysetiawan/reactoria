@@ -2,7 +2,6 @@
 
 [ext_resource type="Script" path="res://scripts/campaign_map.gd" id="1_script"]
 [ext_resource type="Texture2D" path="res://assets/ui/campaign-level/background_campaign-level_worldmap.jpeg" id="2_worldmap"]
-[ext_resource type="Shader" path="res://shaders/menu_button_frame.gdshader" id="3_shader"]
 [ext_resource type="FontFile" path="res://assets/fonts/Cinzel-Bold.ttf" id="4_bold"]
 [ext_resource type="FontFile" path="res://assets/fonts/Cinzel-Medium.ttf" id="5_med"]
 
@@ -88,16 +87,21 @@ corner_radius_top_right = 6
 corner_radius_bottom_right = 6
 corner_radius_bottom_left = 6
 
-[sub_resource type="ShaderMaterial" id="ShaderMat_enter"]
-shader = ExtResource("3_shader")
-shader_parameter/rect_size = Vector2(276, 46)
-shader_parameter/bg_color = Color(0.1, 0.1, 0.12, 0.88)
-shader_parameter/border_color = Color(0.55, 0.5, 0.4, 0.9)
-shader_parameter/accent_color = Color(0.4, 0.72, 0.65, 1)
-shader_parameter/border_width = 2.0
-shader_parameter/ornament_size = 6.0
-shader_parameter/hover = 0.0
-shader_parameter/highlighted = 1.0
+[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_disabled"]
+content_margin_left = 14.0
+content_margin_top = 6.0
+content_margin_right = 14.0
+content_margin_bottom = 6.0
+bg_color = Color(0.1, 0.1, 0.12, 0.45)
+border_width_left = 2
+border_width_top = 2
+border_width_right = 2
+border_width_bottom = 2
+border_color = Color(0.35, 0.32, 0.28, 0.45)
+corner_radius_top_left = 6
+corner_radius_top_right = 6
+corner_radius_bottom_right = 6
+corner_radius_bottom_left = 6
 
 [node name="CampaignMap" type="Control"]
 layout_mode = 3
@@ -337,30 +341,11 @@ theme_override_font_sizes/font_size = 11
 text = "Pilih pin di peta (Panah Kiri/Kanan) lalu masuk ke peracikan senjata."
 autowrap_mode = 2
 
-[node name="EnterSlot" type="Control" parent="BriefingPanel/BriefVBox"]
+[node name="EnterButton" type="Button" parent="BriefingPanel/BriefVBox"]
+unique_name_in_owner = true
 custom_minimum_size = Vector2(260, 46)
 layout_mode = 2
 size_flags_horizontal = 3
-
-[node name="EnterFrame" type="ColorRect" parent="BriefingPanel/BriefVBox/EnterSlot"]
-unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
-mouse_filter = 2
-material = SubResource("ShaderMat_enter")
-
-[node name="EnterButton" type="Button" parent="BriefingPanel/BriefVBox/EnterSlot"]
-unique_name_in_owner = true
-layout_mode = 1
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
-grow_horizontal = 2
-grow_vertical = 2
 mouse_default_cursor_shape = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
 theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
@@ -368,10 +353,10 @@ theme_override_colors/font_focus_color = Color(1, 1, 1, 1)
 theme_override_colors/font_disabled_color = Color(0.71, 0.68, 0.64, 1)
 theme_override_fonts/font = ExtResource("4_bold")
 theme_override_font_sizes/font_size = 17
-theme_override_styles/normal = SubResource("StyleBoxEmpty_1")
-theme_override_styles/pressed = SubResource("StyleBoxEmpty_1")
-theme_override_styles/hover = SubResource("StyleBoxEmpty_1")
-theme_override_styles/disabled = SubResource("StyleBoxEmpty_1")
-theme_override_styles/focus = SubResource("StyleBoxEmpty_1")
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/disabled = SubResource("StyleBoxFlat_btn_disabled")
+theme_override_styles/focus = SubResource("StyleBoxFlat_btn_hover")
 text = "Racik Senjata"
 
