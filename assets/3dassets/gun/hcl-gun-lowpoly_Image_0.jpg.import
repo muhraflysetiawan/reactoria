@@ -2,20 +2,21 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bwqu5fja6seoq"
-path.s3tc="res://.godot/imported/c10h8_sword_Image_0.webp-6767c81cd7da0a2fe03ca5b5b23b1fbe.s3tc.ctex"
+uid="uid://cdd4ycyqx1bfl"
+path.s3tc="res://.godot/imported/hcl-gun-lowpoly_Image_0.jpg-231c84b730a50e3431f389b2663c85ae.s3tc.ctex"
+path.etc2="res://.godot/imported/hcl-gun-lowpoly_Image_0.jpg-231c84b730a50e3431f389b2663c85ae.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
-"md5": "e11952973f05fde78d4c8313487a35df"
+"md5": "2080dd19b038703db80bde83458e81a8"
 }
 
 [deps]
 
-source_file="res://assets/3dassets/sword/c10h8_sword_Image_0.webp"
-dest_files=["res://.godot/imported/c10h8_sword_Image_0.webp-6767c81cd7da0a2fe03ca5b5b23b1fbe.s3tc.ctex"]
+source_file="res://assets/3dassets/gun/hcl-gun-lowpoly_Image_0.jpg"
+dest_files=["res://.godot/imported/hcl-gun-lowpoly_Image_0.jpg-231c84b730a50e3431f389b2663c85ae.s3tc.ctex", "res://.godot/imported/hcl-gun-lowpoly_Image_0.jpg-231c84b730a50e3431f389b2663c85ae.etc2.ctex"]
 
 [params]
 

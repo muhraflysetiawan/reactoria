@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://beqasalv5qlwn"
 path.s3tc="res://.godot/imported/earth_golem_texture_0.png-ecbc4d241932306eb50ec65eaa15d1de.s3tc.ctex"
+path.etc2="res://.godot/imported/earth_golem_texture_0.png-ecbc4d241932306eb50ec65eaa15d1de.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/3dassets/golem/earth/earth_golem_texture_0.png"
-dest_files=["res://.godot/imported/earth_golem_texture_0.png-ecbc4d241932306eb50ec65eaa15d1de.s3tc.ctex"]
+dest_files=["res://.godot/imported/earth_golem_texture_0.png-ecbc4d241932306eb50ec65eaa15d1de.s3tc.ctex", "res://.godot/imported/earth_golem_texture_0.png-ecbc4d241932306eb50ec65eaa15d1de.etc2.ctex"]
 
 [params]
 
@@ -40,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=2048
 detect_3d/compress_to=0

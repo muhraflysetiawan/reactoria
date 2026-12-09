@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bw8clq4uk50cy"
 path.s3tc="res://.godot/imported/lightning_golem_texture_0.png-27a7b3221d1fe581e865b3c56b59edc7.s3tc.ctex"
+path.etc2="res://.godot/imported/lightning_golem_texture_0.png-27a7b3221d1fe581e865b3c56b59edc7.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/3dassets/golem/lightning/lightning_golem_texture_0.png"
-dest_files=["res://.godot/imported/lightning_golem_texture_0.png-27a7b3221d1fe581e865b3c56b59edc7.s3tc.ctex"]
+dest_files=["res://.godot/imported/lightning_golem_texture_0.png-27a7b3221d1fe581e865b3c56b59edc7.s3tc.ctex", "res://.godot/imported/lightning_golem_texture_0.png-27a7b3221d1fe581e865b3c56b59edc7.etc2.ctex"]
 
 [params]
 
@@ -40,5 +41,5 @@ process/premult_alpha=false
 process/normal_map_invert_y=false
 process/hdr_as_srgb=false
 process/hdr_clamp_exposure=false
-process/size_limit=0
+process/size_limit=2048
 detect_3d/compress_to=0

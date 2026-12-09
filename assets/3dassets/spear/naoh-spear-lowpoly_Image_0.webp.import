@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bjthoa3c7r14d"
 path.s3tc="res://.godot/imported/naoh-spear-lowpoly_Image_0.webp-b5c0945f77c72d23c269c2535cc0d29c.s3tc.ctex"
+path.etc2="res://.godot/imported/naoh-spear-lowpoly_Image_0.webp-b5c0945f77c72d23c269c2535cc0d29c.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/3dassets/spear/naoh-spear-lowpoly_Image_0.webp"
-dest_files=["res://.godot/imported/naoh-spear-lowpoly_Image_0.webp-b5c0945f77c72d23c269c2535cc0d29c.s3tc.ctex"]
+dest_files=["res://.godot/imported/naoh-spear-lowpoly_Image_0.webp-b5c0945f77c72d23c269c2535cc0d29c.s3tc.ctex", "res://.godot/imported/naoh-spear-lowpoly_Image_0.webp-b5c0945f77c72d23c269c2535cc0d29c.etc2.ctex"]
 
 [params]
 

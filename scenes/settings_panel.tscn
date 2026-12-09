@@ -6,9 +6,9 @@
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_card"]
 content_margin_left = 28.0
-content_margin_top = 24.0
+content_margin_top = 22.0
 content_margin_right = 28.0
-content_margin_bottom = 24.0
+content_margin_bottom = 22.0
 bg_color = Color(0.08, 0.08, 0.11, 0.96)
 border_width_left = 2
 border_width_top = 2
@@ -21,9 +21,9 @@ corner_radius_bottom_right = 10
 corner_radius_bottom_left = 10
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_normal"]
-content_margin_left = 20.0
+content_margin_left = 16.0
 content_margin_top = 10.0
-content_margin_right = 20.0
+content_margin_right = 16.0
 content_margin_bottom = 10.0
 bg_color = Color(0.14, 0.14, 0.18, 0.95)
 border_width_left = 2
@@ -37,9 +37,9 @@ corner_radius_bottom_right = 6
 corner_radius_bottom_left = 6
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_btn_hover"]
-content_margin_left = 20.0
+content_margin_left = 16.0
 content_margin_top = 10.0
-content_margin_right = 20.0
+content_margin_right = 16.0
 content_margin_bottom = 10.0
 bg_color = Color(0.16, 0.28, 0.26, 0.98)
 border_width_left = 2
@@ -83,13 +83,13 @@ grow_vertical = 2
 mouse_filter = 2
 
 [node name="Card" type="PanelContainer" parent="Center"]
-custom_minimum_size = Vector2(440, 0)
+custom_minimum_size = Vector2(448, 0)
 layout_mode = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_card")
 
 [node name="VBox" type="VBoxContainer" parent="Center/Card"]
 layout_mode = 2
-theme_override_constants/separation = 18
+theme_override_constants/separation = 14
 
 [node name="Title" type="Label" parent="Center/Card/VBox"]
 layout_mode = 2
@@ -104,7 +104,7 @@ layout_mode = 2
 
 [node name="VolumeBox" type="VBoxContainer" parent="Center/Card/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 4
 
 [node name="VolumeHeader" type="HBoxContainer" parent="Center/Card/VBox/VolumeBox"]
 layout_mode = 2
@@ -127,7 +127,7 @@ text = "100%"
 
 [node name="VolumeSlider" type="HSlider" parent="Center/Card/VBox/VolumeBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 28)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 max_value = 1.0
 step = 0.05
@@ -135,7 +135,7 @@ value = 1.0
 
 [node name="SensBox" type="VBoxContainer" parent="Center/Card/VBox"]
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 4
 
 [node name="SensHeader" type="HBoxContainer" parent="Center/Card/VBox/SensBox"]
 layout_mode = 2
@@ -146,7 +146,7 @@ size_flags_horizontal = 3
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
 theme_override_fonts/font = ExtResource("3_med")
 theme_override_font_sizes/font_size = 15
-text = "Sensitivitas Mouse"
+text = "Sensitivitas Kamera"
 
 [node name="SensValue" type="Label" parent="Center/Card/VBox/SensBox/SensHeader"]
 unique_name_in_owner = true
@@ -158,22 +158,62 @@ text = "3.0"
 
 [node name="SensSlider" type="HSlider" parent="Center/Card/VBox/SensBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(0, 28)
+custom_minimum_size = Vector2(0, 44)
 layout_mode = 2
 min_value = 0.001
 max_value = 0.008
 step = 0.0005
 value = 0.003
 
+[node name="TouchBox" type="VBoxContainer" parent="Center/Card/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="TouchHeader" type="HBoxContainer" parent="Center/Card/VBox/TouchBox"]
+layout_mode = 2
+
+[node name="TouchLabel" type="Label" parent="Center/Card/VBox/TouchBox/TouchHeader"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("3_med")
+theme_override_font_sizes/font_size = 15
+text = "Kontrol Sentuh (Mobile)"
+
+[node name="TouchValue" type="Label" parent="Center/Card/VBox/TouchBox/TouchHeader"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.4, 0.72, 0.65, 1)
+theme_override_fonts/font = ExtResource("2_bold")
+theme_override_font_sizes/font_size = 15
+text = "Otomatis"
+
+[node name="TouchModeButton" type="Button" parent="Center/Card/VBox/TouchBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_focus_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("3_med")
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_btn_hover")
+text = "Otomatis (Deteksi Perangkat)"
+
 [node name="FooterSpacer" type="Control" parent="Center/Card/VBox"]
-custom_minimum_size = Vector2(0, 4)
+custom_minimum_size = Vector2(0, 2)
 layout_mode = 2
 
 [node name="CloseButton" type="Button" parent="Center/Card/VBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(160, 44)
+custom_minimum_size = Vector2(168, 46)
 layout_mode = 2
 size_flags_horizontal = 4
+mouse_default_cursor_shape = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
 theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
 theme_override_colors/font_focus_color = Color(1, 1, 1, 1)
@@ -184,4 +224,3 @@ theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
 theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
 theme_override_styles/focus = SubResource("StyleBoxFlat_btn_hover")
 text = "Tutup"
-

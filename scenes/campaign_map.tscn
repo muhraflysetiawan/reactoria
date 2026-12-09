@@ -152,7 +152,7 @@ anchor_right = 1.0
 offset_left = 24.0
 offset_top = 18.0
 offset_right = -24.0
-offset_bottom = 70.0
+offset_bottom = 78.0
 grow_horizontal = 2
 theme_override_styles/panel = SubResource("StyleBoxFlat_topbar")
 
@@ -162,7 +162,7 @@ theme_override_constants/separation = 16
 
 [node name="BackBtn" type="Button" parent="TopBar/TopHBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(120, 34)
+custom_minimum_size = Vector2(124, 44)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
@@ -195,7 +195,7 @@ vertical_alignment = 1
 
 [node name="ResetBtn" type="Button" parent="TopBar/TopHBox"]
 unique_name_in_owner = true
-custom_minimum_size = Vector2(132, 34)
+custom_minimum_size = Vector2(140, 44)
 layout_mode = 2
 mouse_default_cursor_shape = 2
 theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
@@ -215,7 +215,7 @@ layout_mode = 1
 anchors_preset = 9
 anchor_bottom = 1.0
 offset_left = 20.0
-offset_top = 80.0
+offset_top = 86.0
 offset_right = 324.0
 offset_bottom = -20.0
 grow_horizontal = 1
@@ -334,6 +334,7 @@ theme_override_font_sizes/font_size = 12
 text = "Waktu Terbaik: --:--"
 
 [node name="NavHintLabel" type="Label" parent="BriefingPanel/BriefVBox/BriefScroll/ScrollVBox"]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_colors/font_color = Color(0.71, 0.68, 0.64, 1)
 theme_override_fonts/font = ExtResource("5_med")

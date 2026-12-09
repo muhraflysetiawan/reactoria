@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://ir4brcc3gkpl"
 path.s3tc="res://.godot/imported/c3h8-hammer-lowpoly_NormalGL_05a648b3-f2ec-473b-9340-e43dd396373b.jpg-6326caad1f12a4e78f073796393eddc1.s3tc.ctex"
+path.etc2="res://.godot/imported/c3h8-hammer-lowpoly_NormalGL_05a648b3-f2ec-473b-9340-e43dd396373b.jpg-6326caad1f12a4e78f073796393eddc1.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/3dassets/hammer/c3h8-hammer-lowpoly_NormalGL_05a648b3-f2ec-473b-9340-e43dd396373b.jpg"
-dest_files=["res://.godot/imported/c3h8-hammer-lowpoly_NormalGL_05a648b3-f2ec-473b-9340-e43dd396373b.jpg-6326caad1f12a4e78f073796393eddc1.s3tc.ctex"]
+dest_files=["res://.godot/imported/c3h8-hammer-lowpoly_NormalGL_05a648b3-f2ec-473b-9340-e43dd396373b.jpg-6326caad1f12a4e78f073796393eddc1.s3tc.ctex", "res://.godot/imported/c3h8-hammer-lowpoly_NormalGL_05a648b3-f2ec-473b-9340-e43dd396373b.jpg-6326caad1f12a4e78f073796393eddc1.etc2.ctex"]
 
 [params]
 

@@ -1,8 +1,8 @@
 extends Area3D
 class_name ArrowProjectile
 
-## Projectile Arrow untuk Senjata Bow di Reactoria
-## Menangani lintasan terbang, efek partikel meluncur (Trail VFX), tabrakan musuh/lingkungan, dan audio hook.
+## Proyektil panah (KOH Bow) & peluru kabut asam (HCl Musket).
+## Menggunakan PhysicsRayQueryParameters3D yang digunakan ulang tanpa alokasi per-tick.
 
 @export var speed: float = 42.0
 @export var damage: float = 45.0
@@ -13,6 +13,7 @@ class_name ArrowProjectile
 var direction: Vector3 = Vector3.FORWARD
 var _alive_timer: float = 0.0
 var _has_hit: bool = false
+var _ray_query: PhysicsRayQueryParameters3D = null
 
 var hit_sfx: AudioStream = null
 var source_weapon: Dictionary = {}
@@ -20,15 +21,22 @@ var source_weapon: Dictionary = {}
 @onready var trail_particles: CPUParticles3D = get_node_or_null("TrailParticles")
 @onready var hit_audio: AudioStreamPlayer3D = get_node_or_null("HitAudio")
 
+
 func _ready() -> void:
 	top_level = true
+	monitorable = false
+	_ray_query = PhysicsRayQueryParameters3D.new()
+	_ray_query.collision_mask = collision_mask
+	_ray_query.collide_with_areas = true
+	_ray_query.exclude = [get_rid()]
+
 	body_entered.connect(_on_body_entered)
 	area_entered.connect(_on_area_entered)
-	
+
 	if trail_particles:
 		trail_particles.emitting = true
 
-## Inisialisasi posisi tembak, arah laju panah, dan parameter damage
+
 func setup(spawn_pos: Vector3, shoot_dir: Vector3, dmg: float = 45.0, knockback: float = 8.0, col: Color = Color(0.85, 0.45, 1.0), sfx_hit: AudioStream = null, weapon_data: Dictionary = {}) -> void:
 	global_position = spawn_pos
 	direction = shoot_dir.normalized()
@@ -37,17 +45,18 @@ func setup(spawn_pos: Vector3, shoot_dir: Vector3, dmg: float = 45.0, knockback:
 	trail_color = col
 	hit_sfx = sfx_hit
 	source_weapon = weapon_data
-	
+
 	if not direction.is_zero_approx():
-		var up_vec = Vector3.UP
-		if abs(direction.dot(Vector3.UP)) > 0.99:
+		var up_vec := Vector3.UP
+		if absf(direction.dot(Vector3.UP)) > 0.99:
 			up_vec = Vector3.FORWARD
 		look_at(global_position + direction, up_vec)
+
 
 func _physics_process(delta: float) -> void:
 	if _has_hit:
 		return
-		
+
 	_alive_timer += delta
 	if _alive_timer >= max_lifetime:
 		queue_free()
@@ -55,12 +64,11 @@ func _physics_process(delta: float) -> void:
 
 	var next_pos := global_position + direction * speed * delta
 	var space_state := get_world_3d().direct_space_state
-	if space_state:
-		var query := PhysicsRayQueryParameters3D.create(global_position, next_pos)
-		query.collision_mask = collision_mask
-		query.collide_with_areas = true
-		query.exclude = [get_rid()]
-		var hit := space_state.intersect_ray(query)
+	if space_state and _ray_query:
+		_ray_query.from = global_position
+		_ray_query.to = next_pos
+		_ray_query.collision_mask = collision_mask
+		var hit := space_state.intersect_ray(_ray_query)
 		if hit and not _is_ignored_collider(hit.collider):
 			global_position = hit.position
 			_handle_collision(hit.collider)
@@ -68,37 +76,41 @@ func _physics_process(delta: float) -> void:
 
 	global_position = next_pos
 
+
 func _on_body_entered(body: Node) -> void:
 	_handle_collision(body)
+
 
 func _on_area_entered(area: Area3D) -> void:
 	_handle_collision(area)
 
+
 func _is_ignored_collider(target: Node) -> bool:
 	return target == null or target.is_in_group("player") or target is ArrowProjectile
+
 
 func _handle_collision(target: Node) -> void:
 	if _has_hit or _is_ignored_collider(target):
 		return
-		
+
 	_has_hit = true
 	set_deferred("monitoring", false)
 	set_deferred("monitorable", false)
-	
-	var enemy = target
+
+	var enemy := target
 	if not enemy.has_method("take_damage") and enemy.get_parent() and enemy.get_parent().has_method("take_damage"):
 		enemy = enemy.get_parent()
-		
+
 	if enemy.has_method("take_damage"):
 		enemy.take_damage(damage, source_weapon)
 		if "velocity" in enemy:
-			var push = direction
+			var push := direction
 			push.y = 0.25
 			enemy.velocity += push.normalized() * knockback_force
-			
+
 	if get_parent():
 		GameData.spawn_spark_burst(get_parent(), global_position, trail_color, 16, 0.35, 0.05, 3.0, 6.0, -5.0)
-	
+
 	if hit_sfx and hit_audio:
 		hit_audio.stream = hit_sfx
 		hit_audio.play()

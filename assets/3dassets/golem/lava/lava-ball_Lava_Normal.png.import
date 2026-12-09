@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://dprcbeac1x2nk"
 path.s3tc="res://.godot/imported/lava-ball_Lava_Normal.png-6bce774e3a4875c94e54d092294c9584.s3tc.ctex"
+path.etc2="res://.godot/imported/lava-ball_Lava_Normal.png-6bce774e3a4875c94e54d092294c9584.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/3dassets/golem/lava/lava-ball_Lava_Normal.png"
-dest_files=["res://.godot/imported/lava-ball_Lava_Normal.png-6bce774e3a4875c94e54d092294c9584.s3tc.ctex"]
+dest_files=["res://.godot/imported/lava-ball_Lava_Normal.png-6bce774e3a4875c94e54d092294c9584.s3tc.ctex", "res://.godot/imported/lava-ball_Lava_Normal.png-6bce774e3a4875c94e54d092294c9584.etc2.ctex"]
 
 [params]
 

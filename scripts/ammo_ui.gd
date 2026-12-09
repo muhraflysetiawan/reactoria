@@ -15,9 +15,14 @@ var max_ammo: int = 10
 var current_ammo: int = 10
 var is_reloading: bool = false
 var _reload_tween: Tween = null
+var _fill_sb: StyleBoxFlat = null
 
 
 func _ready() -> void:
+	var base_fill := ammo_bar.get_theme_stylebox("fill") as StyleBoxFlat
+	if base_fill:
+		_fill_sb = base_fill.duplicate() as StyleBoxFlat
+		ammo_bar.add_theme_stylebox_override("fill", _fill_sb)
 	_refresh()
 	call_deferred("_connect_to_player")
 
@@ -75,7 +80,6 @@ func _refresh() -> void:
 		ammo_bar.max_value = maxf(1.0, float(max_ammo))
 		ammo_bar.value = float(current_ammo)
 
-	var fill_sb := ammo_bar.get_theme_stylebox("fill") as StyleBoxFlat
-	if fill_sb:
-		fill_sb.bg_color = accent
+	if _fill_sb:
+		_fill_sb.bg_color = accent
 	weapon_silhouette.modulate = accent if is_reloading else Color.WHITE

@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bi5t4kxl2ffts"
 path.s3tc="res://.godot/imported/c3h8-hammer-lowpoly_Color_05a648b3-f2ec-473b-9340-e43dd396373b.webp-d771a2e11fd5d220c4a80f49680f254d.s3tc.ctex"
+path.etc2="res://.godot/imported/c3h8-hammer-lowpoly_Color_05a648b3-f2ec-473b-9340-e43dd396373b.webp-d771a2e11fd5d220c4a80f49680f254d.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/3dassets/hammer/c3h8-hammer-lowpoly_Color_05a648b3-f2ec-473b-9340-e43dd396373b.webp"
-dest_files=["res://.godot/imported/c3h8-hammer-lowpoly_Color_05a648b3-f2ec-473b-9340-e43dd396373b.webp-d771a2e11fd5d220c4a80f49680f254d.s3tc.ctex"]
+dest_files=["res://.godot/imported/c3h8-hammer-lowpoly_Color_05a648b3-f2ec-473b-9340-e43dd396373b.webp-d771a2e11fd5d220c4a80f49680f254d.s3tc.ctex", "res://.godot/imported/c3h8-hammer-lowpoly_Color_05a648b3-f2ec-473b-9340-e43dd396373b.webp-d771a2e11fd5d220c4a80f49680f254d.etc2.ctex"]
 
 [params]
 

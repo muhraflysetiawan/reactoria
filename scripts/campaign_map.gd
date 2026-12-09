@@ -1,5 +1,6 @@
 extends Control
 ## Peta Campaign Reactoria - menampilkan 6 stage di atas worldmap beserta status, hadiah unsur, dan waktu terbaik.
+## Dioptimalkan dengan StyleBoxFlat per-pin yang digunakan ulang dan _process() yang hanya aktif saat konfirmasi reset.
 
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 const COMBINE_SCENE := "res://scenes/combine_element.tscn"
@@ -27,11 +28,15 @@ const PIN_SIZE := Vector2(68.0, 56.0)
 @onready var stage_hint_label: Label = %StageHintLabel
 @onready var stage_reward_label: Label = %StageRewardLabel
 @onready var stage_best_time_label: Label = %StageBestTimeLabel
+@onready var nav_hint_label: Label = %NavHintLabel
 @onready var enter_button: Button = %EnterButton
 
 var _sfx_hover: AudioStreamPlayer
 var _sfx_click: AudioStreamPlayer
 var _pin_buttons: Array[Button] = []
+var _pin_normal_sbs: Array[StyleBoxFlat] = []
+var _pin_hover_sbs: Array[StyleBoxFlat] = []
+var _pin_focus_sbs: Array[StyleBoxFlat] = []
 var _selected_stage_index: int = 0
 var _confirm_reset: bool = false
 var _reset_confirm_timer: float = 0.0
@@ -39,6 +44,7 @@ var _transitioning: bool = false
 
 
 func _ready() -> void:
+	set_process(false)
 	GameData.ensure_menu_bgm_playing()
 	var sfx := GameData.attach_ui_sfx(self)
 	_sfx_hover = sfx[0]
@@ -62,10 +68,26 @@ func _ready() -> void:
 	)
 
 	map_background.resized.connect(_layout_stage_pins)
+	if not GameData.touch_controls_changed.is_connected(_on_touch_mode_changed):
+		GameData.touch_controls_changed.connect(_on_touch_mode_changed)
 	_build_stage_pins()
 	_refresh_ui()
+	_refresh_nav_hint()
 	call_deferred("_layout_stage_pins")
 	call_deferred("_focus_selected_pin")
+
+
+func _on_touch_mode_changed(_active: bool) -> void:
+	_refresh_nav_hint()
+
+
+func _refresh_nav_hint() -> void:
+	if nav_hint_label == null:
+		return
+	if GameData.is_touch_controls_active():
+		nav_hint_label.text = "Sentuh pin stage di peta lalu tekan Racik Senjata."
+	else:
+		nav_hint_label.text = "Pilih pin di peta (Panah Kiri/Kanan) lalu masuk ke peracikan senjata."
 
 
 func _process(delta: float) -> void:
@@ -74,12 +96,26 @@ func _process(delta: float) -> void:
 		if _reset_confirm_timer <= 0.0:
 			_confirm_reset = false
 			reset_btn.text = "Reset Progres"
+			set_process(false)
+	else:
+		set_process(false)
+
+
+func _make_base_pin_style() -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.set_corner_radius_all(12)
+	sb.set_content_margin_all(4)
+	sb.set_border_width_all(2)
+	return sb
 
 
 func _build_stage_pins() -> void:
 	for child in pins_layer.get_children():
 		child.queue_free()
 	_pin_buttons.clear()
+	_pin_normal_sbs.clear()
+	_pin_hover_sbs.clear()
+	_pin_focus_sbs.clear()
 
 	for i in GameData.CAMPAIGN_STAGES.size():
 		var stage: Dictionary = GameData.CAMPAIGN_STAGES[i]
@@ -92,6 +128,21 @@ func _build_stage_pins() -> void:
 		btn.tooltip_text = "Stage %d: %s" % [int(stage["stage_number"]), stage["title"]]
 		btn.add_theme_font_override("font", FONT_BOLD)
 		btn.add_theme_font_size_override("font_size", 15)
+		btn.add_theme_color_override("font_hover_color", Color.WHITE)
+		btn.add_theme_color_override("font_focus_color", Color.WHITE)
+
+		var sb_n := _make_base_pin_style()
+		var sb_h := _make_base_pin_style()
+		var sb_f := _make_base_pin_style()
+		sb_f.set_border_width_all(3)
+		btn.add_theme_stylebox_override("normal", sb_n)
+		btn.add_theme_stylebox_override("hover", sb_h)
+		btn.add_theme_stylebox_override("pressed", sb_h)
+		btn.add_theme_stylebox_override("focus", sb_f)
+		_pin_normal_sbs.append(sb_n)
+		_pin_hover_sbs.append(sb_h)
+		_pin_focus_sbs.append(sb_f)
+
 		btn.pressed.connect(_on_pin_pressed.bind(i))
 		btn.focus_entered.connect(_on_pin_selected.bind(i, false))
 		btn.mouse_entered.connect(func():
@@ -125,7 +176,6 @@ func _layout_stage_pins() -> void:
 	if rect.size.x <= 0.0 or rect.size.y <= 0.0 or tex_size.x <= 0.0 or tex_size.y <= 0.0:
 		return
 
-	# Cocokkan posisi pad (u, v) dengan proyeksi STRETCH_KEEP_ASPECT_COVERED
 	var scale_factor := maxf(rect.size.x / tex_size.x, rect.size.y / tex_size.y)
 	var drawn_size := tex_size * scale_factor
 	var img_offset := (rect.size - drawn_size) * 0.5
@@ -197,30 +247,23 @@ func _style_pin_button(idx: int) -> void:
 		tag = "Aktif" if idx == GameData.highest_unlocked_stage else "Buka"
 	btn.text = "%d\n%s" % [idx + 1, tag]
 
-	var sb := StyleBoxFlat.new()
-	sb.set_corner_radius_all(12)
-	sb.set_content_margin_all(4)
-	sb.bg_color = Color(0.10, 0.18, 0.17, 0.96) if is_selected else COL_OBSIDIAN
-	sb.border_color = COL_TEAL if (is_selected or cleared) else (COL_BRONZE if unlocked else Color(0.32, 0.30, 0.28, 0.85))
-	sb.set_border_width_all(3 if is_selected else 2)
+	var border_w := 3 if is_selected else 2
+	var sb_n := _pin_normal_sbs[idx]
+	sb_n.bg_color = Color(0.10, 0.18, 0.17, 0.96) if is_selected else COL_OBSIDIAN
+	sb_n.border_color = COL_TEAL if (is_selected or cleared) else (COL_BRONZE if unlocked else Color(0.32, 0.30, 0.28, 0.85))
+	sb_n.set_border_width_all(border_w)
 
-	var hover_sb := sb.duplicate() as StyleBoxFlat
-	hover_sb.border_color = COL_TEAL if unlocked else COL_BRONZE
-	hover_sb.bg_color = Color(0.13, 0.20, 0.19, 0.98) if unlocked else Color(0.12, 0.12, 0.16, 0.96)
+	var sb_h := _pin_hover_sbs[idx]
+	sb_h.bg_color = Color(0.13, 0.20, 0.19, 0.98) if unlocked else Color(0.12, 0.12, 0.16, 0.96)
+	sb_h.border_color = COL_TEAL if unlocked else COL_BRONZE
+	sb_h.set_border_width_all(border_w)
 
-	var focus_sb := sb.duplicate() as StyleBoxFlat
-	focus_sb.border_color = Color.WHITE if unlocked else COL_BRONZE
-	focus_sb.set_border_width_all(3)
-
-	btn.add_theme_stylebox_override("normal", sb)
-	btn.add_theme_stylebox_override("hover", hover_sb)
-	btn.add_theme_stylebox_override("pressed", hover_sb)
-	btn.add_theme_stylebox_override("focus", focus_sb)
+	var sb_f := _pin_focus_sbs[idx]
+	sb_f.bg_color = sb_n.bg_color
+	sb_f.border_color = Color.WHITE if unlocked else COL_BRONZE
 
 	var text_col := Color.WHITE if is_selected else (COL_TEAL if cleared else (COL_TEXT if unlocked else COL_MUTED))
 	btn.add_theme_color_override("font_color", text_col)
-	btn.add_theme_color_override("font_hover_color", Color.WHITE)
-	btn.add_theme_color_override("font_focus_color", Color.WHITE)
 
 
 func _on_pin_pressed(idx: int) -> void:
@@ -270,8 +313,10 @@ func _on_reset_pressed() -> void:
 		_confirm_reset = true
 		_reset_confirm_timer = 3.5
 		reset_btn.text = "Yakin Reset?"
+		set_process(true)
 		return
 	_confirm_reset = false
+	set_process(false)
 	reset_btn.text = "Reset Progres"
 	GameData.reset_campaign_progress()
 	_selected_stage_index = 0
@@ -286,6 +331,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 		if _confirm_reset:
 			_confirm_reset = false
+			set_process(false)
 			reset_btn.text = "Reset Progres"
 			get_viewport().set_input_as_handled()
 			return

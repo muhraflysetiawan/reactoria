@@ -21,7 +21,6 @@ const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 var _sfx_hover_player: AudioStreamPlayer
 var _sfx_click_player: AudioStreamPlayer
 
-
 func _ready() -> void:
 	GameData.ensure_menu_bgm_playing()
 	var sfx := GameData.attach_ui_sfx(self)
@@ -38,7 +37,6 @@ func _ready() -> void:
 			_close_credits()
 	)
 	campaign_button.call_deferred("grab_focus")
-
 
 # ---------- Button Callbacks ----------
 

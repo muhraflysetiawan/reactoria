@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://btrjolxkgdcco"
 path.s3tc="res://.godot/imported/doton_doryuheki_Doton_BaseColor.png-4d06e1e24c0ab99a8c8c4e30d8a051fd.s3tc.ctex"
+path.etc2="res://.godot/imported/doton_doryuheki_Doton_BaseColor.png-4d06e1e24c0ab99a8c8c4e30d8a051fd.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/3dassets/golem/earth/doton_doryuheki_Doton_BaseColor.png"
-dest_files=["res://.godot/imported/doton_doryuheki_Doton_BaseColor.png-4d06e1e24c0ab99a8c8c4e30d8a051fd.s3tc.ctex"]
+dest_files=["res://.godot/imported/doton_doryuheki_Doton_BaseColor.png-4d06e1e24c0ab99a8c8c4e30d8a051fd.s3tc.ctex", "res://.godot/imported/doton_doryuheki_Doton_BaseColor.png-4d06e1e24c0ab99a8c8c4e30d8a051fd.etc2.ctex"]
 
 [params]
 

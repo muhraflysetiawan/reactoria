@@ -1,0 +1,309 @@
+DAFTAR REKOMENDASI SOUND EFFECT (SFX) - PROJECT REACTORIA
+===========================================================
+
+Dokumen ini berisi daftar lengkap titik interaksi, aksi karakter, musuh,
+reaksi kimia, lingkungan, dan antarmuka (UI) di game Reactoria yang perlu
+diberi atau diperbaiki sound effect-nya agar permainan terasa jauh lebih hidup.
+
+Catatan kondisi saat ini:
+- Beberapa aksi sudah memiliki suara, tetapi masih memakai audio sementara
+  (placeholder) seperti suara tebasan/hit pedang untuk dodge, parry,
+  terkena damage, musuh mati, hingga serangan spesial Golem.
+- Banyak momen penting (lompat, mendarat, reaksi kimia, portal, menang/kalah,
+  BGM arena, dan tombol interaktif alchemy) masih sunyi tanpa suara.
+
+Untuk memudahkan prioritas pengerjaan, setiap item diberi label:
+  [BARU]    = Belum ada suara sama sekali.
+  [GANTI]   = Sudah ada suara, tapi masih placeholder / kurang sesuai.
+  [TAMBAH]  = Sudah ada dasar suaranya, perlu variasi atau pelengkap.
+
+
+===========================================================================
+1. KARAKTER PEMAIN (GERAKAN, FISIK, & KONDISI TUBUH)
+===========================================================================
+
+1.1. Lompat (Jump) [BARU] ✅
+     Lokasi: saat menekan Space (MC_JUMP / MC_JUMP2).
+     Saran suara: hentakan kaki ringan diikuti desingan kain/udara singkat.
+
+1.2. Mendarat Setelah Lompat / Jatuh (Landing) [BARU] ✅
+     Lokasi: saat karakter kembali menyentuh lantai setelah melompat.
+     Saran suara: bunyi pijakan berat sesuai jenis permukaan arena (rumput,
+     batu/tebing, atau kayu/jembatan) agar selaras dengan sistem footstep.
+ 3
+1.3. Dodge / Dash (Menghindar) [GANTI]
+     Kondisi saat ini: memakai sword_swing1.wav yang dipercepat (pitch 1.45).
+     Saran suara: suara dorongan angin cepat ("whoosh") + gesekan langkah
+     cepat di tanah. Jika berhasil menghindari serangan tepat waktu (dodge
+     i-frame memicu percikan), tambahkan bunyi kilatan ringan.
+
+1.4. Terkena Serangan Musuh (Player Hit) [GANTI]
+     Kondisi saat ini: memakai sword_hit.wav (pitch 0.65).
+     Saran suara: suara benturan tumpul ke tubuh + erangan singkat karakter,
+     dibedakan berdasarkan tingkat keparahan:
+       - Serangan ringan (MC_HIT1)
+       - Serangan sedang (MC_HIT2)
+       - Serangan berat / terlempar ke udara (MC_HIT3)
+
+1.5. Terbakar / Damage Berkelanjutan & Jatuh ke Jurang (Hazard) [BARU]
+     Lokasi: saat terkena efek bakar (burn tick dari Bola Lava) dan saat jatuh
+     ke batas bawah arena (void fall) lalu respawn.
+     Saran suara:
+       - Burn tick: desis api menyambar singkat tiap detik.
+       - Void fall: suara angin jatuh panjang lalu bunyi teleportasi/respawn.
+
+1.6. Karakter Tumbang / Mati (Player Death) [BARU]
+     Lokasi: saat HP mencapai 0 dan animasi MC_DEAD diputar.
+     Saran suara: suara tubuh jatuh ke tanah + efek nada menurun dramatis.
+
+1.7. Mengunci & Melepas Target (Lock-On) [GANTI]
+     Kondisi saat ini: memakai select-button1.mp3 saat mengunci, dan sunyi
+     saat melepas kunci atau saat target keluar jangkauan.
+     Saran suara: bunyi bidikan mekanis/arkana yang tegas saat terkunci, dan
+     bunyi klik pelan saat kunci target dilepas.
+
+1.8. Langkah Kaki (Footsteps) [TAMBAH]
+     Kondisi saat ini: sudah ada suara lari untuk grass, rock, dan log.
+     Saran perbaikan: ubah dari audio looping tunggal menjadi beberapa variasi
+     langkah per permukaan agar tidak terasa monoton, serta tambahkan suara
+     seretan kaki singkat saat berhenti mendadak dari sprint.
+
+
+===========================================================================
+2. SENJATA & SISTEM PERTARUNGAN PEMAIN
+===========================================================================
+
+2.1. Tukar Slot Senjata ([Q], [1], [2]) [BARU]
+     Lokasi: saat mengganti senjata antar Slot 1 dan Slot 2 di arena.
+     Saran suara: sesuaikan dengan jenis senjata yang dikeluarkan, misalnya
+     desingan bilah (Pedang/Tombak), dentum berat (Palu), tarikan tali
+     (Busur), atau bunyi kokang mekanis (Senapan).
+
+2.2. Parry (Menangkis Serangan) [GANTI]
+     Kondisi saat ini: aktivasi parry tidak bersuara; saat parry berhasil
+     memakai sword_hit.wav (pitch 1.45).
+     Saran suara:
+       - Saat menekan tombol Parry: bunyi kuda-kuda / kibasan senjata singkat.
+       - Saat Parry berhasil: denting logam keras yang nyaring + gelombang
+         energi pantulan agar terasa memuaskan (memicu efek hit-stop).
+
+2.3. Senjata Melee — Efek Hantaman (Hit Impact) [GANTI]
+     Kondisi saat ini: seluruh senjata melee memutar sword_hit.wav yang sama.
+     Saran suara per jenis senjata:
+       - Aqua Saber (H2O): tebasan tajam + cipratan air menyembur.
+       - Naphtha Blade (C10H8): ayunan & tebasan berapi (saat ini ayunannya
+         masih meminjam audio water_sword) + suara api menyulut saat hit.
+       - Magnesium Warhammer (MgO): suara benturan palu tumpul yang berat
+         dengan gema batu/logam.
+       - Combustion Warhammer (C3H8): ayunan palu berat disertai suara api
+         membakar (saat ini masih memakai audio hammer MgO) + letupan api
+         saat mengenai target.
+       - Caustic Spear (NaOH): suara tusukan tajam + desis cairan basa saat hit.
+       - Fluorine Spear (ClF3): suara tusukan cepat berenergi tinggi + desis
+         reaksi oksidasi panas saat hit.
+
+2.4. Crystal Bow (KOH — Busur) [TAMBAH & GANTI]
+     Kondisi saat ini: sudah ada suara tarik tali (draw) dan lepas panah
+     (release), tetapi saat hit masih memakai sword_hit.wav.
+     Saran suara:
+       - Masuk & keluar mode Zoom/Bidik (RMB): suara tarikan fokus / lensa
+         kristal halus.
+       - Panah melesat di udara: desingan panah terbang (whoosh).
+       - Panah mengenai target / tembok: bunyi tancapan panah & kilau kristal
+         pecah (mengganti sword_hit.wav).
+
+2.5. Acid Mist Musket (HCl — Senapan Kabut Asam) [TAMBAH & GANTI]
+     Kondisi saat ini: sudah ada suara tembak dan reload, namun tembakan
+     biasa dan Charged Shot memakai audio yang sama, dan hit masih memakai
+     sword_hit.wav.
+     Saran suara:
+       - Charged Shot (RMB): suara pengisian tekanan uap asam sebelum ditembak
+         lalu suara letusan meriam yang jauh lebih berat dan bergema.
+       - Peluru habis (Dry Fire): bunyi "klik" pelatuk kosong sebelum reload.
+       - Selesai Reload: bunyi kunci silinder / "clack" tanda siap tembak.
+       - Proyektil mengenai target/dinding: bunyi percikan dan desis cairan
+         asam korosif (acid splash & sizzle), bukan suara pedang.
+
+
+===========================================================================
+3. REAKSI KIMIA & EFEK STATUS (CIRI KHAS REACTORIA)
+===========================================================================
+
+3.1. Status Kimia Menempel pada Golem [BARU]
+     Saat serangan berhasil menempelkan status:
+       - BASAH (wet): suara siraman air menempel.
+       - TERBAKAR (burn): suara sulutan api ("fwoosh").
+       - KOROSI (acid): suara desis asam menggerogoti batu.
+       - KAUSTIK (alkali): suara gelembung/reaksi basa.
+       - RAPUH (brittle): suara retakan kristal/batu halus.
+
+3.2. Damage Berkelanjutan (DoT Tick per Detik) [BARU]
+     Lokasi: saat Golem kehilangan HP tiap detik karena TERBAKAR atau KOROSI.
+     Saran suara: bunyi bara api kecil atau desis korosi pelan tiap kali angka
+     damage DoT muncul.
+
+3.3. Reaksi Berantai (Chain Reactions) [GANTI]
+     Kondisi saat ini: semua jenis reaksi berantai memutar charged-slash.mp3.
+     Saran suara unik untuk tiap reaksi agar pemain langsung tahu reaksi apa
+     yang berhasil dipicu:
+       - NETRALISASI! (Asam + Basa): ledakan berbuih & desis tekanan AoE.
+       - UAP TERMAL! (Basah + Api/Pembakaran): semburan uap panas bertekanan
+         tinggi ("HISS!" keras seperti air menyentuh besi membara).
+       - HIDROLISIS! (Basah + Oksida/Oksidator atau Rapuh + Air): suara
+         retakan keras + letupan reaksi air yang membuat musuh stagger.
+       - DETONASI! (Terbakar + Pembakaran/Oksidator): ledakan api besar yang
+         menggelegar dengan area ledak AoE.
+       - GAS KOROSIF! (Asam + Oksidator): semburan kabut gas beracun mendesis.
+
+3.4. Indikator Efektivitas Serangan (EFEKTIF! vs TAHAN) [BARU]
+     Saran suara:
+       - Saat serangan EFEKTIF (>= 1.25x damage): tambahkan nada aksen cerah
+         atau bunyi "critical crunch" agar terasa lebih menghantam.
+       - Saat serangan TAHAN (<= 0.85x damage): tambahkan bunyi pantulan keras
+         atau benturan tumpul yang menandakan serangan tertahan armor elemen.
+
+
+===========================================================================
+4. MUSUH — 5 GOLEM ELEMEN
+===========================================================================
+
+4.1. Suara Umum Semua Golem [BARU & GANTI]
+     - Langkah Kaki Raksasa (Patrol / Chase): dentuman langkah berat sesuai
+       ukuran Golem (Walk pelan, Run lebih cepat dan berat).
+     - Deteksi Pemain (Aggro): geraman atau raungan batu/elemen saat Golem
+       pertama kali menyadari keberadaan pemain dan mulai mengejar.
+     - Telegraph / Peringatan Serangan: suara ancang-ancang singkat bersamaan
+       dengan munculnya lingkaran merah/elemen di lantai sebelum serangan
+       menghantam.
+     - Serangan Biasa / Ground Slam: ganti sword_swing3.wav dengan suara
+       ayunan lengan batu raksasa + dentuman gempa menghantam tanah.
+     - Golem Terkena Hit / Stagger: ganti sword_hit.wav dengan suara retakan
+       batu/elemen + geraman kesakitan bernada rendah.
+     - Golem Hancur / Mati: ganti charged-up-sword-slash.mp3 dengan suara
+       tubuh batu runtuh ke tanah diikuti ledakan energi elemen yang memudar.
+
+4.2. Serangan Spesial Khusus Per Elemen Golem [GANTI & TAMBAH]
+     - Golem Tanah (Earth — Doton Doryuheki):
+       Saat ini masih memakai sword_swing3.wav.
+       Ganti dengan suara gemuruh gempa dan bebatuan besar yang mencuat dari
+       dalam tanah, lalu suara batu bergeser turun saat dinding tenggelam.
+
+     - Golem Es (Ice — Ice Spike):
+       Saat ini memakai charged-slash.mp3 saat menembak.
+       Tambahkan suara kristalisasi es saat 5 paku es muncul, suara dengung
+       dingin saat berputar membidik, suara lesatan es tajam saat ditembakkan,
+       dan suara es pecah berkeping-keping saat menghantam target/tanah.
+
+     - Golem Lava (Lava — Lava Ball):
+       Saat ini memakai charged-slash.mp3 saat dilempar.
+       Tambahkan suara magma mendidih saat bola lava membesar di telapak
+       tangan, suara lemparan bola api berat di udara, serta ledakan magma
+       saat mengenai pemain atau tanah.
+
+     - Golem Angin (Wind — Shinra Tensei):
+       Saat ini memakai charged-up-sword-slash.mp3.
+       Ganti dengan suara hisapan udara singkat (ancang-ancang) lalu dentuman
+       gelombang kejut angin besar yang menghempaskan area sekitar.
+
+     - Golem Petir (Lightning — Thunderstruck):
+       Saat ini sudah ada lightning-skill_golem.mp3 ketika petir menyambar.
+       Tambahkan suara dengungan listrik statis / awan badai saat ring
+       telegraph muncul (0.37 detik sebelum sambaran) sebagai peringatan.
+
+
+===========================================================================
+5. LINGKUNGAN ARENA & MUSIK LATAR (BGM)
+===========================================================================
+
+5.1. Musik Latar Pertarungan Arena (Battle BGM) [BARU]
+     Kondisi saat ini: main-menu.mp3 diputar di Main Menu, Peta Campaign,
+     dan Layar Combine, lalu dihentikan (fade out) saat masuk ke Arena
+     sehingga arena tidak memiliki musik latar sama sekali.
+     Saran suara: tambahkan musik pertarungan (Battle BGM) yang bersemangat
+     selama di Arena, dan bisa dibuat lebih intens saat melawan banyak Golem
+     atau di Stage 6 (Puncak Kastil Reactoria).
+
+5.2. Ambience Lingkungan Arena [BARU]
+     Berdasarkan model 3D arena (terdapat daratan, tebing, jembatan kayu,
+     dan area air/water_surface):
+       - Suara angin lembah terbuka yang lembut di latar belakang.
+       - Suara aliran air / gemericik di dekat area perairan (3D spatial).
+
+5.3. Transisi Scene (Fade / Wipe / Portal) [BARU]
+     Lokasi: saat berpindah layar dengan shader transisi, terutama transisi
+     gaya "portal" dari meja alchemy menuju Arena.
+     Saran suara: bunyi gerbang portal energi / transisi halus agar perpindahan
+     layar terasa menyatu dengan visual shader.
+
+
+===========================================================================
+6. ANTARMUKA (UI), MENU, CAMPAIGN, & ALCHEMY LAB
+===========================================================================
+
+6.1. Main Menu & Panel Pengaturan (Settings) [TAMBAH]
+     - Tombol Credits: pada script main_menu.gd, tombol Credits belum
+       dihubungkan ke suara hover (baru Campaign, Creative, dan Setting).
+     - Buka/Tutup Modal Credits & Settings: suara panel batu/perkamen dibuka
+       dan ditutup.
+     - Slider Volume & Sensitivitas Mouse: bunyi "tick" halus saat nilai
+       slider digeser (terutama berguna sebagai tes langsung volume master).
+
+6.2. Peta Campaign (Campaign Map) [TAMBAH]
+     - Memilih Stage yang Terkunci: suara tombol terkunci / gembok (berbeda
+       dari klik tombol biasa agar jelas bahwa stage belum terbuka).
+     - Memilih / Fokus Pin Stage di Peta: bunyi pin peta / kompas ringan.
+     - Reset Progres (klik pertama konfirmasi & klik kedua eksekusi): suara
+       peringatan halus saat muncul "Yakin Reset?", lalu suara reset bersih.
+
+6.3. Layar Racik Unsur (Combine Element / Alchemy Lab) [BARU]
+     Saat ini seluruh interaksi alchemy hanya memakai select-button2.mp3.
+     Saran suara agar terasa seperti laboratorium alkimia sungguhan:
+       - Memilih / melepas unsur ke meja racik: bunyi botol kaca / tabung
+         reaksi diletakkan atau ding kristal.
+       - Kombinasi valid (senyawa berhasil ditemukan): suara cairan bereaksi
+         menyala + nada harmonis keberhasilan.
+       - Kombinasi tidak valid: suara gelembung gagal / desis redup.
+       - Simpan ke Slot Loadout 1 / 2 & Kosongkan Slot (klik kanan): suara
+         senjata ditempa / dikunci ke slot.
+       - Buka/Tutup Info Unsur & Panduan Reaksi (Codex): suara membuka buku
+         catatan alkimia.
+       - Menekan tombol Masuk Arena / Combine: suara tempaan senjata atau
+         aktivasi lingkaran rune.
+
+6.4. HUD & Layar Hasil Pertarungan (Battle Overlay) [BARU]
+     - Peringatan HP Rendah: sudah ada heart-beat.mp3 di bawah 20 HP, bisa
+       ditambahkan bunyi sinyal peringatan singkat tepat saat HP baru jatuh
+       ke zona kritis (di bawah 30%, saat bar mulai berdenyut merah).
+     - Membuka & Menutup Menu Pause (ESC): suara jeda (whoosh/muffled).
+     - Layar Menang ("Arena Takluk"):
+         * Fanfare kemenangan.
+         * Suara khusus saat unsur baru terbuka (Unlock Element) atau
+           mencetak Rekor Waktu Baru.
+     - Layar Kalah ("Tumbang di Arena"):
+         * Stinger kekalahan singkat bernuansa dramatis.
+
+
+===========================================================================
+RINGKASAN PRIORITAS IMPLEMENTASI (DARI YANG PALING BERDAMPAK)
+===========================================================================
+
+Prioritas 1 (Paling Terasa di Gameplay):
+  1. Battle BGM di Arena + ambience angin/air agar arena tidak sunyi.
+  2. SFX khusus 5 Reaksi Berantai Kimia (Netralisasi, Uap Termal,
+     Hidrolisis, Detonasi, Gas Korosif) + status menempel.
+  3. Mengganti suara placeholder senjata (Hit impact Bow/Gun/Hammer/Spear,
+     ayunan pedang api & palu api, serta suara tembakan Charged Shot Gun).
+  4. Mengganti suara placeholder Golem (Hit, Mati, Ground Slam, Earth Wall,
+     Ice Spike, Lava Ball, Wind Push) + langkah kaki & aggro Golem.
+
+Prioritas 2 (Kenyamanan & Responsivitas Kontrol):
+  5. Lompat & Mendarat pemain, Dodge whoosh, Parry clang, Tukar senjata,
+     serta bunyi Dry Fire / Reload Finish untuk Acid Mist Musket.
+  6. Layar Menang (Victory fanfare + unlock unsur) & Layar Kalah (Defeat).
+
+Prioritas 3 (Polesan Pengalaman & Suasana Alkimia):
+  7. Interaksi khusus di Meja Racik Combine Element (resep valid/gagal,
+     simpan slot, buka codex, transisi portal ke arena).
+  8. UI polish (slider tick, tombol terkunci di peta campaign, hover tombol
+     Credits, buka/tutup modal & pause).
+

@@ -4,8 +4,9 @@ importer="texture"
 type="CompressedTexture2D"
 uid="uid://bo8gv5eo4oj3m"
 path.s3tc="res://.godot/imported/lava-ball_GroundGlow_Emission-GroundGlow_Alpha.png-358efb8e0ab75bd7dd8adceeca5a07b0.s3tc.ctex"
+path.etc2="res://.godot/imported/lava-ball_GroundGlow_Emission-GroundGlow_Alpha.png-358efb8e0ab75bd7dd8adceeca5a07b0.etc2.ctex"
 metadata={
-"imported_formats": ["s3tc_bptc"],
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
 "vram_texture": true
 }
 generator_parameters={
@@ -15,7 +16,7 @@ generator_parameters={
 [deps]
 
 source_file="res://assets/3dassets/golem/lava/lava-ball_GroundGlow_Emission-GroundGlow_Alpha.png"
-dest_files=["res://.godot/imported/lava-ball_GroundGlow_Emission-GroundGlow_Alpha.png-358efb8e0ab75bd7dd8adceeca5a07b0.s3tc.ctex"]
+dest_files=["res://.godot/imported/lava-ball_GroundGlow_Emission-GroundGlow_Alpha.png-358efb8e0ab75bd7dd8adceeca5a07b0.s3tc.ctex", "res://.godot/imported/lava-ball_GroundGlow_Emission-GroundGlow_Alpha.png-358efb8e0ab75bd7dd8adceeca5a07b0.etc2.ctex"]
 
 [params]
 

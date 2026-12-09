@@ -3,14 +3,10 @@
 [ext_resource type="PackedScene" uid="uid://cxrn32w88i001" path="res://scenes/arena.tscn" id="1_jyhfs"]
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main_script"]
 [ext_resource type="PackedScene" uid="uid://c84x5qvev1p1" path="res://scenes/player.tscn" id="3_tefeu"]
-[ext_resource type="PackedScene" uid="uid://dfxajbfamv4yr" path="res://scenes/golem_earth.tscn" id="5_earth"]
-[ext_resource type="PackedScene" uid="uid://bjqgmc1yho0ww" path="res://scenes/golem_ice.tscn" id="6_ice"]
-[ext_resource type="PackedScene" uid="uid://bvneiceeoqcmo" path="res://scenes/golem_lava.tscn" id="7_lava"]
-[ext_resource type="PackedScene" uid="uid://sy7jfm6ecfyf" path="res://scenes/golem_lightning.tscn" id="8_lightning"]
-[ext_resource type="PackedScene" uid="uid://bci2yc1w04rl2" path="res://scenes/golem_wind.tscn" id="9_wind"]
 [ext_resource type="PackedScene" uid="uid://cx6y8v2rakbm1" path="res://scenes/health_bar_ui.tscn" id="10_health_ui"]
 [ext_resource type="PackedScene" path="res://scenes/ammo_ui.tscn" id="11_ammo_ui"]
 [ext_resource type="PackedScene" path="res://scenes/battle_overlay.tscn" id="12_battle_overlay"]
+[ext_resource type="Script" path="res://scripts/mobile_controls.gd" id="13_mobile_controls"]
 
 [sub_resource type="ProceduralSkyMaterial" id="ProceduralSkyMaterial_tipki"]
 sky_top_color = Color(0.32, 0.52, 0.82, 1)
@@ -38,6 +34,10 @@ transform = Transform3D(0.81915206, 0.4055798, -0.4055798, 0, 0.70710677, 0.7071
 light_color = Color(1, 0.97, 0.92, 1)
 light_energy = 1.25
 shadow_enabled = true
+directional_shadow_mode = 1
+directional_shadow_split_1 = 0.28
+directional_shadow_blend_splits = true
+directional_shadow_max_distance = 48.0
 
 [node name="Arena" parent="." unique_id=1541300288 instance=ExtResource("1_jyhfs")]
 
@@ -45,21 +45,6 @@ shadow_enabled = true
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.4, -0.7078147)
 
 [node name="Enemies" type="Node3D" parent="." unique_id=868382235]
-
-[node name="GolemEarth" parent="Enemies" unique_id=719302659 instance=ExtResource("5_earth")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 18, 0.4, 12)
-
-[node name="GolemLava" parent="Enemies" unique_id=1479974700 instance=ExtResource("7_lava")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -18, 0.4, 10)
-
-[node name="GolemIce" parent="Enemies" unique_id=1705326028 instance=ExtResource("6_ice")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.5, 25)
-
-[node name="GolemLightning" parent="Enemies" unique_id=1678057471 instance=ExtResource("8_lightning")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -15, 0.5, -15)
-
-[node name="GolemWind" parent="Enemies" unique_id=1169663225 instance=ExtResource("9_wind")]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0.4, -12)
 
 [node name="HUD" type="CanvasLayer" parent="." unique_id=1986624508]
 
@@ -74,5 +59,15 @@ offset_left = -320.0
 offset_top = 22.0
 offset_right = -32.0
 offset_bottom = 118.0
+
+[node name="MobileControls" type="Control" parent="HUD"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("13_mobile_controls")
 
 [node name="BattleOverlay" parent="HUD" instance=ExtResource("12_battle_overlay")]

@@ -1,5 +1,6 @@
 extends Control
-## Combine Element UI — Pemain meracik unsur di atas meja alchemy untuk menempa senjata.
+## Combine Element UI - Pemain meracik unsur di atas meja alchemy untuk menempa senjata.
+## Dioptimalkan dengan preload tekstur latar, cache ikon SVG, reuse StyleBoxFlat, dan tombol slot persisten.
 
 const ARENA_SCENE := "res://scenes/main.tscn"
 const CAMPAIGN_MAP_SCENE := "res://scenes/campaign_map.tscn"
@@ -7,6 +8,8 @@ const MENU_SCENE := "res://scenes/main_menu.tscn"
 const FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
 const FONT_MEDIUM := preload("res://assets/fonts/Cinzel-Medium.ttf")
 const FLASK_ICON := preload("res://assets/ui/campaign/elements/alchemy_flask.svg")
+const BG_VALID := preload("res://assets/ui/campaign/combine-element.jpeg")
+const BG_IDLE := preload("res://assets/ui/campaign/combine-element-2.jpeg")
 
 const WEAPON_TYPE_LABELS: Dictionary = {
 	"sword": "Pedang",
@@ -40,14 +43,12 @@ const ELEMENT_TABLE_FIELDS: Array[Dictionary] = [
 @onready var back_button: Button = %BackButton
 @onready var element_grid: GridContainer = %ElementGrid
 
-# Tengah - Meja Racik
 @onready var slots_row: HBoxContainer = %SlotsRow
 @onready var loadout_row: HBoxContainer = %LoadoutRow
 @onready var save_slot_button: Button = %SaveSlotButton
 @onready var combine_button: Button = %CombineButton
 @onready var reset_button: Button = %ResetButton
 
-# Kanan - Hasil Gabungan
 @onready var result_panel: PanelContainer = %ResultPanel
 @onready var rune_circle_bg: TextureRect = %RuneCircleBg
 @onready var result_icon: TextureRect = %ResultIcon
@@ -58,7 +59,6 @@ const ELEMENT_TABLE_FIELDS: Array[Dictionary] = [
 @onready var result_desc: Label = %ResultDesc
 @onready var codex_button: Button = %CodexButton
 
-# Modal Info Unsur
 @onready var info_modal: Control = %InfoModal
 @onready var info_backdrop: ColorRect = %InfoBackdrop
 @onready var info_icon: TextureRect = %InfoIcon
@@ -73,7 +73,6 @@ const ELEMENT_TABLE_FIELDS: Array[Dictionary] = [
 var _sfx_hover: AudioStreamPlayer
 var _sfx_click: AudioStreamPlayer
 
-# State racik
 var selected_elements: Array[String] = []
 var matched_weapons: Array[Dictionary] = []
 var selected_match_index: int = 0
@@ -81,10 +80,27 @@ var matched_weapon: Dictionary = {}
 
 var all_elements: Array[String] = []
 var _element_buttons: Dictionary = {}
+var _element_selected_styles: Dictionary = {}
+var _icon_cache: Dictionary = {}
+var _shared_empty_style := StyleBoxEmpty.new()
+
 var _loadout_slots: Array[String] = ["", ""]
+var _loadout_buttons: Array[Button] = []
+var _loadout_clear_buttons: Array[Button] = []
+var _loadout_styles: Array[StyleBoxFlat] = []
 var _editing_slot: int = 0
 var _saved_current_recipe: bool = false
 var _stage_banner_label: Label = null
+
+
+func _get_cached_icon(path: String) -> Texture2D:
+	if _icon_cache.has(path):
+		return _icon_cache[path]
+	var tex := load(path) as Texture2D
+	if tex != null:
+		_icon_cache[path] = tex
+	return tex
+
 
 func _ready() -> void:
 	GameData.ensure_menu_bgm_playing()
@@ -99,6 +115,7 @@ func _ready() -> void:
 	for i in 2:
 		_loadout_slots[i] = GameData.get_slot_weapon_id(i)
 	_editing_slot = 0
+	_init_loadout_buttons()
 	save_slot_button.pressed.connect(_on_save_slot_pressed)
 	codex_button.pressed.connect(_show_reaction_codex)
 	codex_button.mouse_entered.connect(func(): _sfx_hover.play())
@@ -109,10 +126,10 @@ func _ready() -> void:
 func _build_stage_banner() -> void:
 	var panel := PanelContainer.new()
 	panel.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	panel.offset_left = 380.0
-	panel.offset_top = 22.0
-	panel.offset_right = -32.0
-	panel.offset_bottom = 74.0
+	panel.offset_left = 332.0
+	panel.offset_top = 18.0
+	panel.offset_right = -20.0
+	panel.offset_bottom = 72.0
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 	var sb := StyleBoxFlat.new()
@@ -137,7 +154,10 @@ func _build_stage_banner() -> void:
 func _refresh_stage_banner() -> void:
 	if _stage_banner_label == null:
 		return
-	var unlocked_recipes := GameData.WEAPONS.filter(func(w): return GameData.is_weapon_unlocked(w)).size()
+	var unlocked_recipes := 0
+	for w in GameData.WEAPONS:
+		if GameData.is_weapon_unlocked(w):
+			unlocked_recipes += 1
 	var total_recipes := GameData.WEAPONS.size()
 	if GameData.is_campaign_mode():
 		var st := GameData.get_current_stage()
@@ -147,6 +167,7 @@ func _refresh_stage_banner() -> void:
 	else:
 		_stage_banner_label.text = "Mode Arena Bebas  |  Resep Terbuka: %d/%d" % [unlocked_recipes, total_recipes]
 
+
 func _gather_elements() -> void:
 	var seen := {}
 	for w in GameData.WEAPONS:
@@ -155,22 +176,30 @@ func _gather_elements() -> void:
 				seen[el] = true
 				all_elements.append(el)
 
+
 func _build_element_buttons() -> void:
 	for child in element_grid.get_children():
 		child.queue_free()
 	_element_buttons.clear()
+	_element_selected_styles.clear()
 
 	var unlock_stages := {}
 	for st in GameData.CAMPAIGN_STAGES:
 		for sym: String in st.get("unlock_elements", []):
 			unlock_stages[sym] = int(st.get("stage_number", 0))
 
+	var shared_hover_style := StyleBoxFlat.new()
+	shared_hover_style.bg_color = Color(0, 0, 0, 0)
+	shared_hover_style.border_color = Color(0.85, 0.9, 1.0, 0.6)
+	shared_hover_style.set_border_width_all(2)
+	shared_hover_style.set_corner_radius_all(6)
+
 	for el in all_elements:
 		var info: Dictionary = ElementData.get_info(el)
 		var is_unlocked := GameData.is_element_unlocked(el)
 		var unlock_stage := int(unlock_stages.get(el, 0))
 		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(88, 88)
+		btn.custom_minimum_size = Vector2(82, 86)
 		btn.disabled = not is_unlocked
 		if is_unlocked:
 			btn.tooltip_text = info["name"]
@@ -182,7 +211,7 @@ func _build_element_buttons() -> void:
 
 		var icon_rect := TextureRect.new()
 		icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-		icon_rect.texture = load(info["icon"])
+		icon_rect.texture = _get_cached_icon(info["icon"])
 		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -194,7 +223,7 @@ func _build_element_buttons() -> void:
 			var lock_badge := Label.new()
 			lock_badge.text = "Stage %d" % unlock_stage
 			lock_badge.position = Vector2(4, 62)
-			lock_badge.size = Vector2(80, 22)
+			lock_badge.size = Vector2(74, 22)
 			lock_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 			lock_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			lock_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -210,29 +239,38 @@ func _build_element_buttons() -> void:
 			btn.add_child(lock_badge)
 
 		var info_btn := Button.new()
-		info_btn.text = "i"
-		info_btn.size = Vector2(24, 16)
-		info_btn.position = Vector2(btn.custom_minimum_size.x - 28, 4)
+		info_btn.text = "?"
+		info_btn.tooltip_text = "Info Unsur %s" % info["name"]
+		info_btn.size = Vector2(24, 24)
+		info_btn.position = Vector2(btn.custom_minimum_size.x - 26, btn.custom_minimum_size.y - 26)
 		info_btn.focus_mode = Control.FOCUS_NONE
 		info_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		info_btn.add_theme_font_override("font", FONT_BOLD)
 		info_btn.add_theme_font_size_override("font_size", 12)
-
+		info_btn.add_theme_color_override("font_color", Color(0.95, 0.92, 0.85, 1.0))
+		var info_sb := StyleBoxFlat.new()
+		info_sb.bg_color = Color(0.08, 0.08, 0.11, 0.86)
+		info_sb.border_color = Color(0.55, 0.50, 0.40, 0.88)
+		info_sb.set_border_width_all(1)
+		info_sb.set_corner_radius_all(12)
+		info_btn.add_theme_stylebox_override("normal", info_sb)
+		info_btn.add_theme_stylebox_override("hover", info_sb)
+		info_btn.add_theme_stylebox_override("pressed", info_sb)
 		info_btn.pressed.connect(_show_element_info.bind(el))
 		btn.add_child(info_btn)
 
-		var empty_style := StyleBoxEmpty.new()
-		btn.add_theme_stylebox_override("normal", empty_style)
-		btn.add_theme_stylebox_override("pressed", empty_style)
-		btn.add_theme_stylebox_override("focus", empty_style)
-		btn.add_theme_stylebox_override("disabled", empty_style)
+		btn.add_theme_stylebox_override("normal", _shared_empty_style)
+		btn.add_theme_stylebox_override("pressed", _shared_empty_style)
+		btn.add_theme_stylebox_override("focus", _shared_empty_style)
+		btn.add_theme_stylebox_override("disabled", _shared_empty_style)
+		btn.add_theme_stylebox_override("hover", shared_hover_style)
 
-		var hover_style := StyleBoxFlat.new()
-		hover_style.bg_color = Color(0, 0, 0, 0)
-		hover_style.border_color = Color(0.85, 0.9, 1.0, 0.6)
-		hover_style.set_border_width_all(2)
-		hover_style.set_corner_radius_all(6)
-		btn.add_theme_stylebox_override("hover", hover_style)
+		var sel_style := StyleBoxFlat.new()
+		sel_style.bg_color = Color(0, 0, 0, 0)
+		sel_style.border_color = info["color"]
+		sel_style.set_border_width_all(3)
+		sel_style.set_corner_radius_all(6)
+		_element_selected_styles[el] = sel_style
 
 		btn.pressed.connect(_on_element_pressed.bind(el))
 		btn.mouse_entered.connect(func():
@@ -242,6 +280,76 @@ func _build_element_buttons() -> void:
 
 		element_grid.add_child(btn)
 		_element_buttons[el] = btn
+
+
+func _init_loadout_buttons() -> void:
+	for child in loadout_row.get_children():
+		child.queue_free()
+	_loadout_buttons.clear()
+	_loadout_clear_buttons.clear()
+	_loadout_styles.clear()
+
+	var clear_sb := StyleBoxFlat.new()
+	clear_sb.bg_color = Color(0.16, 0.10, 0.10, 0.92)
+	clear_sb.border_color = Color(0.75, 0.36, 0.34, 0.85)
+	clear_sb.set_border_width_all(1)
+	clear_sb.set_corner_radius_all(6)
+
+	var clear_hover_sb := clear_sb.duplicate() as StyleBoxFlat
+	clear_hover_sb.bg_color = Color(0.28, 0.14, 0.14, 0.96)
+	clear_hover_sb.border_color = Color(0.95, 0.45, 0.42, 1.0)
+
+	for i in 2:
+		var pair_box := HBoxContainer.new()
+		pair_box.add_theme_constant_override("separation", 4)
+
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(158, 44)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		btn.add_theme_font_size_override("font_size", 13)
+
+		var style := StyleBoxFlat.new()
+		style.set_corner_radius_all(6)
+		style.set_content_margin_all(6)
+		btn.add_theme_stylebox_override("normal", style)
+		btn.add_theme_stylebox_override("hover", style)
+
+		btn.pressed.connect(_select_loadout_slot.bind(i))
+		btn.gui_input.connect(func(ev: InputEvent):
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT:
+				_clear_loadout_slot(i)
+		)
+		pair_box.add_child(btn)
+
+		var clr_btn := Button.new()
+		clr_btn.text = "✕"
+		clr_btn.tooltip_text = "Kosongkan Slot %d" % (i + 1)
+		clr_btn.custom_minimum_size = Vector2(44, 44)
+		clr_btn.focus_mode = Control.FOCUS_NONE
+		clr_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		clr_btn.add_theme_font_override("font", FONT_BOLD)
+		clr_btn.add_theme_font_size_override("font_size", 14)
+		clr_btn.add_theme_color_override("font_color", Color(0.95, 0.80, 0.78, 1.0))
+		clr_btn.add_theme_stylebox_override("normal", clear_sb)
+		clr_btn.add_theme_stylebox_override("hover", clear_hover_sb)
+		clr_btn.add_theme_stylebox_override("pressed", clear_hover_sb)
+		clr_btn.pressed.connect(_clear_loadout_slot.bind(i))
+		pair_box.add_child(clr_btn)
+
+		loadout_row.add_child(pair_box)
+		_loadout_buttons.append(btn)
+		_loadout_clear_buttons.append(clr_btn)
+		_loadout_styles.append(style)
+
+
+func _clear_loadout_slot(slot_idx: int) -> void:
+	if slot_idx < 0 or slot_idx >= _loadout_slots.size() or _loadout_slots[slot_idx].is_empty():
+		return
+	_sfx_click.play()
+	_loadout_slots[slot_idx] = ""
+	_update_display()
+
 
 func _on_element_pressed(el: String) -> void:
 	if not GameData.is_element_unlocked(el):
@@ -255,12 +363,14 @@ func _on_element_pressed(el: String) -> void:
 	_check_recipe()
 	_update_display()
 
+
 func _remove_element(el: String) -> void:
 	_sfx_click.play()
 	_saved_current_recipe = false
 	selected_elements.erase(el)
 	_check_recipe()
 	_update_display()
+
 
 func _check_recipe() -> void:
 	matched_weapons.clear()
@@ -277,6 +387,7 @@ func _check_recipe() -> void:
 	if not matched_weapons.is_empty():
 		matched_weapon = matched_weapons[0]
 
+
 func _elements_match(req: Array, selected: Array[String]) -> bool:
 	if req.size() != selected.size():
 		return false
@@ -284,6 +395,7 @@ func _elements_match(req: Array, selected: Array[String]) -> bool:
 		if not selected.has(el):
 			return false
 	return true
+
 
 func _select_candidate(idx: int) -> void:
 	if idx >= 0 and idx < matched_weapons.size():
@@ -293,12 +405,12 @@ func _select_candidate(idx: int) -> void:
 		matched_weapon = matched_weapons[idx]
 		_update_display()
 
+
 func _update_display() -> void:
 	_render_slots()
 	_render_loadout_slots()
 	_update_element_button_highlights()
 
-	# Bersihkan tombol kandidat lama
 	for child in candidate_row.get_children():
 		child.queue_free()
 
@@ -317,7 +429,8 @@ func _update_display() -> void:
 		rune_circle_bg.modulate = matched_weapon["color"]
 		save_slot_button.disabled = false
 		combine_button.disabled = false
-		bg.texture = load("res://assets/ui/campaign/combine-element.jpeg")
+		if bg.texture != BG_VALID:
+			bg.texture = BG_VALID
 
 		if matched_weapons.size() > 1:
 			candidate_row.visible = true
@@ -362,8 +475,10 @@ func _update_display() -> void:
 			result_desc.text = "Gabungkan beberapa unsur untuk menemukan senyawa baru!"
 		else:
 			result_desc.text = "Kombinasi tidak valid! Coba padukan unsur lain."
-		bg.texture = load("res://assets/ui/campaign/combine-element-2.jpeg")
+		if bg.texture != BG_IDLE:
+			bg.texture = BG_IDLE
 		result_desc.add_theme_color_override("font_color", Color(0.65, 0.65, 0.65))
+
 
 func _render_slots() -> void:
 	for child in slots_row.get_children():
@@ -411,7 +526,7 @@ func _render_slots() -> void:
 		var center := CenterContainer.new()
 		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var icon_rect := TextureRect.new()
-		icon_rect.texture = load(info["icon"])
+		icon_rect.texture = _get_cached_icon(info["icon"])
 		icon_rect.custom_minimum_size = Vector2(48, 48)
 		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -434,26 +549,21 @@ func _render_slots() -> void:
 		slot_box.add_child(name_lbl)
 		slots_row.add_child(slot_box)
 
+
 func _update_element_button_highlights() -> void:
 	for el: String in _element_buttons:
 		var btn: Button = _element_buttons[el]
 		if not GameData.is_element_unlocked(el):
-			btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+			btn.add_theme_stylebox_override("normal", _shared_empty_style)
 			btn.modulate = Color(0.8, 0.8, 0.82, 0.85)
 			continue
-		var is_selected: bool = selected_elements.has(el)
-		if is_selected:
-			var info: Dictionary = ElementData.get_info(el)
-			var sel_style := StyleBoxFlat.new()
-			sel_style.bg_color = Color(0, 0, 0, 0)
-			sel_style.border_color = info["color"]
-			sel_style.set_border_width_all(3)
-			sel_style.set_corner_radius_all(6)
-			btn.add_theme_stylebox_override("normal", sel_style)
+		if selected_elements.has(el):
+			btn.add_theme_stylebox_override("normal", _element_selected_styles[el])
 			btn.modulate = Color(1.2, 1.2, 1.2)
 		else:
-			btn.add_theme_stylebox_override("normal", StyleBoxEmpty.new())
+			btn.add_theme_stylebox_override("normal", _shared_empty_style)
 			btn.modulate = Color(0.9, 0.9, 0.9)
+
 
 func _on_save_slot_pressed() -> void:
 	if matched_weapon.is_empty():
@@ -465,47 +575,39 @@ func _on_save_slot_pressed() -> void:
 		_editing_slot = 1
 	_update_display()
 
+
 func _select_loadout_slot(slot_idx: int) -> void:
 	_sfx_click.play()
 	_editing_slot = slot_idx
 	_render_loadout_slots()
 
-func _render_loadout_slots() -> void:
-	for child in loadout_row.get_children():
-		child.queue_free()
 
+func _render_loadout_slots() -> void:
+	if _loadout_buttons.size() < 2:
+		return
 	for i in 2:
 		var wid := _loadout_slots[i]
 		var w := GameData.get_weapon_by_id(wid)
-		var btn := Button.new()
-		btn.custom_minimum_size = Vector2(180, 38)
-		btn.focus_mode = Control.FOCUS_NONE
-		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+		var btn := _loadout_buttons[i]
+		var style := _loadout_styles[i]
 		var is_active := (i == _editing_slot)
 		if w.is_empty():
 			btn.text = "Slot %d: Kosong" % (i + 1)
+			btn.tooltip_text = ""
+			if i < _loadout_clear_buttons.size():
+				_loadout_clear_buttons[i].visible = false
 		else:
 			btn.text = "Slot %d: %s" % [i + 1, w["formula"]]
-			btn.tooltip_text = "%s (%s) - Klik kanan untuk kosongkan" % [w["name"], w["formula"]]
+			btn.tooltip_text = "%s (%s) - Tekan ✕ atau klik kanan untuk kosongkan" % [w["name"], w["formula"]]
+			if i < _loadout_clear_buttons.size():
+				_loadout_clear_buttons[i].visible = true
 
 		var col: Color = w.get("color", Color(0.55, 0.5, 0.4))
-		var style := StyleBoxFlat.new()
 		style.bg_color = Color(0.12, 0.14, 0.18, 0.92) if is_active else Color(0.08, 0.08, 0.11, 0.85)
 		style.border_color = col if is_active else Color(col.r, col.g, col.b, 0.45)
 		style.set_border_width_all(2 if is_active else 1)
-		style.set_corner_radius_all(6)
-		style.set_content_margin_all(6)
-		btn.add_theme_stylebox_override("normal", style)
-		btn.add_theme_stylebox_override("hover", style)
 		btn.add_theme_color_override("font_color", Color.WHITE if is_active else Color(0.8, 0.78, 0.72))
-		btn.add_theme_font_size_override("font_size", 13)
-		btn.pressed.connect(_select_loadout_slot.bind(i))
-		btn.gui_input.connect(func(ev: InputEvent):
-			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_RIGHT:
-				_loadout_slots[i] = ""
-				_update_display()
-		)
-		loadout_row.add_child(btn)
+
 
 func _on_combine_pressed() -> void:
 	if not matched_weapon.is_empty() and not _saved_current_recipe:
@@ -528,11 +630,13 @@ func _on_combine_pressed() -> void:
 		banner_sub = "%s (%s)" % [w.get("name", "Senjata"), w.get("formula", "")]
 	GameData.fade_to_scene(self, ARENA_SCENE, 0.48, "portal", banner_title, banner_sub)
 
+
 func _on_back_pressed() -> void:
 	_sfx_click.play()
 	var target := CAMPAIGN_MAP_SCENE if GameData.is_campaign_mode() else MENU_SCENE
 	var style := "wipe" if GameData.is_campaign_mode() else "fade"
 	GameData.fade_to_scene(self, target, 0.40, style)
+
 
 func _on_reset_pressed() -> void:
 	_sfx_click.play()
@@ -543,6 +647,7 @@ func _on_reset_pressed() -> void:
 	matched_weapon = {}
 	_update_display()
 
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 		if info_modal.visible:
@@ -551,12 +656,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_on_back_pressed()
 		get_viewport().set_input_as_handled()
 
+
 func _init_info_modal() -> void:
 	info_close_btn.pressed.connect(_hide_element_info)
 	info_backdrop.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			_hide_element_info()
 	)
+
 
 func _format_weapon_summary(w: Dictionary) -> String:
 	var st_id: String = w.get("status_effect", "")
@@ -572,6 +679,7 @@ func _format_weapon_summary(w: Dictionary) -> String:
 			strong_list.append(GOLEM_NAMES.get(int(el_idx), "?"))
 	var strong_part := "Kuat vs: %s" % ", ".join(strong_list) if not strong_list.is_empty() else "Netral semua Golem"
 	return "%s\nEfek: %s  |  %s" % [w.get("description", ""), eff_part, strong_part]
+
 
 func _add_info_row(prop_text: String, val_text: String, row_idx: int) -> void:
 	var row_panel := PanelContainer.new()
@@ -602,6 +710,7 @@ func _add_info_row(prop_text: String, val_text: String, row_idx: int) -> void:
 	row_panel.add_child(row_hbox)
 	info_table_vbox.add_child(row_panel)
 
+
 func _show_reaction_codex() -> void:
 	_sfx_click.play()
 	info_title.text = "Panduan Reaksi Kimia"
@@ -609,7 +718,7 @@ func _show_reaction_codex() -> void:
 	info_icon.texture = FLASK_ICON
 	info_icon.modulate = Color(0.4, 0.85, 0.75)
 	desc_header.text = "EFEK STATUS SENYAWA"
-	info_desc.text = "• BASAH (H₂O): Melambatkan gerak Golem 15%.\n• KOROSI (HCl): +25% damage masuk + 5 DPS.\n• KAUSTIK (KOH/NaOH): Menurunkan serangan Golem 20%.\n• RAPUH (MgO): +20% damage masuk.\n• TERBAKAR (C₁₀H₈/C₃H₈/ClF₃): 5–8 DPS berkelanjutan."
+	info_desc.text = "• BASAH (H₂O): Melambatkan gerak Golem 15%.\n• KOROSI (HCl): +25% damage masuk + 5 DPS.\n• KAUSTIK (KOH/NaOH): Menurunkan serangan Golem 20%.\n• RAPUH (MgO): +20% damage masuk.\n• TERBAKAR (C₁₀H₈/C₃H₈/ClF₃): 5-8 DPS berkelanjutan."
 	info_desc.add_theme_color_override("font_color", Color(0.88, 0.88, 0.85))
 	table_header.text = "REAKSI BERANTAI & KEUNGGULAN"
 
@@ -644,6 +753,7 @@ func _show_reaction_codex() -> void:
 	var t := create_tween()
 	t.tween_property(info_modal, "modulate:a", 1.0, 0.2).set_ease(Tween.EASE_OUT)
 
+
 func _show_element_info(el: String) -> void:
 	_sfx_click.play()
 	var info: Dictionary = ElementData.get_info(el)
@@ -651,7 +761,7 @@ func _show_element_info(el: String) -> void:
 	info_title.text = info.get("name", el)
 	var elem_color: Color = info.get("color", Color(0.95, 0.92, 0.85))
 	info_title.add_theme_color_override("font_color", elem_color)
-	info_icon.texture = load(info.get("icon", ElementData.DEFAULT_ICON))
+	info_icon.texture = _get_cached_icon(info.get("icon", ElementData.DEFAULT_ICON))
 	info_icon.modulate = Color.WHITE
 	desc_header.text = "PENJELASAN"
 	table_header.text = "SIFAT & DATA ATOM"
@@ -689,6 +799,7 @@ func _show_element_info(el: String) -> void:
 	info_modal.modulate.a = 0.0
 	var t := create_tween()
 	t.tween_property(info_modal, "modulate:a", 1.0, 0.2).set_ease(Tween.EASE_OUT)
+
 
 func _hide_element_info() -> void:
 	_sfx_click.play()
