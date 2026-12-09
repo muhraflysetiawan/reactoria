@@ -54,6 +54,7 @@ var unlocked_elements: Array[String] = ["H", "O", "Mg", "C"]
 var persistence_enabled: bool = true
 var save_path: String = SAVE_PATH
 
+var has_played_intro: bool = false
 var _is_transitioning: bool = false
 var _transition_layer: CanvasLayer = null
 var _transition_rect: ColorRect = null

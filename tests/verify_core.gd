@@ -420,14 +420,46 @@ func _run_all_checks() -> void:
 	root.remove_child(main_mobile)
 	main_mobile.free()
 
-	# Menu >= 44px touch targets & touch-friendly Loadout Clear button (no right-click required)
+	# Menu >= 44px touch targets, cold-boot intro reveal/skip/anti-replay, & touch-friendly Loadout Clear
+	game_data_autoload.has_played_intro = false
 	var mm_inst := (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
 	root.add_child(mm_inst)
 	assert((mm_inst.get_node("%CreditsButton") as Control).custom_minimum_size.y >= 44.0, "CreditsButton >= 44px")
 	var sp_inst := mm_inst.get_node("%SettingsPanel")
 	assert((sp_inst.get_node("%TouchModeButton") as Control).custom_minimum_size.y >= 44.0, "TouchModeButton >= 44px")
+	assert(mm_inst._intro_active == true, "Cold boot starts intro reveal")
+	assert(game_data_autoload.has_played_intro == true, "Cold boot marks has_played_intro")
+	assert((mm_inst.get_node("%IntroOverlay") as Control).visible == true, "IntroOverlay visible during intro")
+	assert(mm_inst.is_processing_input() == true, "Intro listens for skip input while active")
+	assert((mm_inst.get_node("%IntroSkipHint") as Label).text.contains("Ketuk"), "Touch mode shows touch skip hint")
+	assert((mm_inst.get_node("%IntroSubtitle") as Label).text == "3D Action-Alchemy Arena", "Default real subtitle intact")
+
+	# Modifier key must not skip; Space key skips cleanly and restores menu state
+	var shift_ev := InputEventKey.new()
+	shift_ev.keycode = KEY_SHIFT
+	shift_ev.pressed = true
+	mm_inst._input(shift_ev)
+	assert(mm_inst._intro_active == true, "Modifier key alone should not skip intro")
+
+	var skip_ev := InputEventKey.new()
+	skip_ev.keycode = KEY_SPACE
+	skip_ev.pressed = true
+	mm_inst._input(skip_ev)
+	assert(mm_inst._intro_active == false, "Space key skips intro immediately")
+	assert((mm_inst.get_node("%IntroOverlay") as Control).visible == false, "IntroOverlay hidden after skip")
+	assert(mm_inst.is_processing_input() == false, "Input processing disabled after intro ends")
+	assert(is_equal_approx((mm_inst.get_node("MenuContainer") as Control).modulate.a, 1.0), "MenuContainer restored to full opacity")
 	root.remove_child(mm_inst)
 	mm_inst.free()
+
+	# Returning to MainMenu in the same session must not replay intro
+	var mm_return := (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(mm_return)
+	assert(mm_return._intro_active == false, "Returning to MainMenu skips intro")
+	assert((mm_return.get_node("%IntroOverlay") as Control).visible == false, "IntroOverlay stays hidden on return")
+	assert(mm_return.is_processing_input() == false, "Idle MainMenu keeps _input disabled")
+	root.remove_child(mm_return)
+	mm_return.free()
 
 	var cm_inst := (load("res://scenes/campaign_map.tscn") as PackedScene).instantiate()
 	root.add_child(cm_inst)

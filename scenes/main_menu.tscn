@@ -6,6 +6,7 @@
 [ext_resource type="PackedScene" path="res://scenes/settings_panel.tscn" id="5_settings"]
 [ext_resource type="FontFile" uid="uid://boo7rhdm8yr20" path="res://assets/fonts/Cinzel-Medium.ttf" id="6_med"]
 [ext_resource type="Texture2D" uid="uid://dnx60akyp7nk7" path="res://assets/ui/logo/logo reactoria.png" id="7_logo"]
+[ext_resource type="Shader" uid="uid://bebb6h7tbbkbn" path="res://shaders/scene_transition.gdshader" id="8_shader"]
 
 [sub_resource type="StyleBoxEmpty" id="StyleBoxEmpty_1"]
 
@@ -104,6 +105,15 @@ corner_radius_top_left = 6
 corner_radius_top_right = 6
 corner_radius_bottom_right = 6
 corner_radius_bottom_left = 6
+
+[sub_resource type="ShaderMaterial" id="ShaderMaterial_intro_veil"]
+resource_local_to_scene = true
+shader = ExtResource("8_shader")
+shader_parameter/progress = 1.0
+shader_parameter/mode = 2
+shader_parameter/aspect = 1.7778
+shader_parameter/bg_color = Color(0.078, 0.078, 0.11, 1)
+shader_parameter/edge_color = Color(0.4, 0.72, 0.65, 1)
 
 [node name="MainMenu" type="Control" unique_id=242881507]
 layout_mode = 3
@@ -333,6 +343,86 @@ theme_override_styles/pressed = SubResource("StyleBoxFlat_close_hover")
 theme_override_styles/hover = SubResource("StyleBoxFlat_close_hover")
 theme_override_styles/focus = SubResource("StyleBoxFlat_close_hover")
 text = "Tutup"
+
+[node name="IntroOverlay" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="IntroVeil" type="ColorRect" parent="IntroOverlay"]
+unique_name_in_owner = true
+material = SubResource("ShaderMaterial_intro_veil")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="IntroCenter" type="CenterContainer" parent="IntroOverlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+
+[node name="IntroContent" type="VBoxContainer" parent="IntroOverlay/IntroCenter"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(340, 0)
+layout_mode = 2
+mouse_filter = 2
+theme_override_constants/separation = 14
+alignment = 1
+
+[node name="IntroLogo" type="TextureRect" parent="IntroOverlay/IntroCenter/IntroContent"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(320, 108)
+layout_mode = 2
+size_flags_horizontal = 4
+pivot_offset = Vector2(160, 54)
+mouse_filter = 2
+texture = ExtResource("7_logo")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="IntroSubtitle" type="Label" parent="IntroOverlay/IntroCenter/IntroContent"]
+unique_name_in_owner = true
+layout_mode = 2
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.94, 0.91, 0.85, 1)
+theme_override_fonts/font = ExtResource("6_med")
+theme_override_font_sizes/font_size = 16
+text = "3D Action-Alchemy Arena"
+horizontal_alignment = 1
+autowrap_mode = 2
+
+[node name="IntroSkipHint" type="Label" parent="IntroOverlay"]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 12
+anchor_top = 1.0
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 24.0
+offset_top = -44.0
+offset_right = -24.0
+offset_bottom = -16.0
+grow_horizontal = 2
+grow_vertical = 0
+mouse_filter = 2
+theme_override_colors/font_color = Color(0.76, 0.73, 0.66, 0.85)
+theme_override_fonts/font = ExtResource("6_med")
+theme_override_font_sizes/font_size = 13
+text = "Klik atau tekan tombol apa saja untuk lewati"
+horizontal_alignment = 1
 
 [connection signal="pressed" from="CreditsButton" to="." method="_on_credit_pressed"]
 [connection signal="pressed" from="MenuContainer/CampaignButton" to="." method="_on_campaign_pressed"]
