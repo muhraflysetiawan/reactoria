@@ -45,9 +45,9 @@ const SURFACE_CHECK_INTERVAL: float = 0.18
 @export var attack_reach: float = 2.0
 
 @export_group("Dodge")
-@export var dodge_speed: float = 14.5
-@export var dodge_duration: float = 0.28
-@export var dodge_cooldown: float = 0.9
+@export var dodge_speed: float = 10
+@export var dodge_duration: float = 0.65
+@export var dodge_cooldown: float = 0.5
 
 @onready var spring_arm: SpringArm3D = $SpringArm3D
 @onready var camera: Camera3D = $SpringArm3D/Camera3D
@@ -184,7 +184,7 @@ var _surface_check_timer: float = 0.0
 var _cached_surface: String = "grass"
 
 const SFX_DODGE := preload("res://assets/audio/player/dodge.mp3")
-const SFX_DODGE_PLAYER := preload("res://assets/audio/player/dodge-player.wav")
+const SFX_DODGE_PLAYER := preload("res://assets/audio/player/dodge-player.mp3")
 const SFX_PARRY := preload("res://assets/audio/sword_hit.wav")
 const SFX_LOCK_ON := preload("res://assets/audio/ui/select-button1.mp3")
 const SFX_JUMP := preload("res://assets/audio/player/jump_takeoff.wav")
@@ -292,7 +292,7 @@ func _setup_animations() -> void:
 		"MC_FORWARDBOW", "MC_BACKWARDBOW", "MC_SHOWBOWHOLD",
 	]
 	const ONE_SHOT_ANIMS: PackedStringArray = [
-		"MC_SHOWBOW", "MC_CHARGEDSLASH", "MC_CHARGEDUPSWORDSLASH",
+		"MC_DODGE", "MC_SHOWBOW", "MC_CHARGEDSLASH", "MC_CHARGEDUPSWORDSLASH",
 		"MC_DEAD", "MC_HIT1", "MC_HIT2", "MC_HIT3",
 		"MC_JUMP", "MC_JUMP2", "MC_PARRY",
 		"MC_SWORDSLASH", "MC_THRUSTSLASH",
@@ -1422,7 +1422,11 @@ func perform_dodge() -> void:
 	velocity.z = _dodge_dir.z * dodge_speed
 	if visuals:
 		visuals.rotation.y = atan2(-_dodge_dir.x, -_dodge_dir.z) - rotation.y
-	if anim_player and anim_player.has_animation("MC_RUNFAST"):
+	if anim_player and anim_player.has_animation("MC_DODGE"):
+		var dodge_anim_len: float = anim_player.get_animation("MC_DODGE").length
+		var dodge_anim_speed: float = dodge_anim_len / maxf(dodge_duration, 0.1) if dodge_anim_len > 0.0 else 1.0
+		anim_player.play("MC_DODGE", 0.06, dodge_anim_speed)
+	elif anim_player and anim_player.has_animation("MC_RUNFAST"):
 		anim_player.play("MC_RUNFAST", 0.06, 1.75)
 
 	_play_sfx_3d(SFX_DODGE, global_position, 1)

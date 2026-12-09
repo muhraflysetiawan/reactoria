@@ -362,7 +362,7 @@ func _physics_process(delta: float) -> void:
 			velocity.x = lerpf(velocity.x, 0.0, 12.0 * delta)
 			velocity.z = lerpf(velocity.z, 0.0, 12.0 * delta)
 
-			var aim_dur := 0.85 if (element_type == Element.LAVA and current_attack_variant == "Spesial Attack") else 0.4
+			var aim_dur := 0.85 if (element_type == Element.LAVA and current_attack_variant == "Spesial Attack") else (0.4 if current_attack_variant == "Spesial Attack" else current_attack_hit_time * 0.72)
 			if state_timer < aim_dur and is_instance_valid(player):
 				var to_p := player.global_position - global_position
 				to_p.y = 0.0
@@ -431,8 +431,9 @@ func _set_state(new_state: State) -> void:
 					current_attack_hit_time = 0.35
 			else:
 				current_attack_variant = _normal_attack_anims.pick_random() if not _normal_attack_anims.is_empty() else "Attack1"
-				current_attack_duration = 0.67
-				current_attack_hit_time = 0.32
+				var atk_len: float = anim_player.get_animation(current_attack_variant).length if anim_player.has_animation(current_attack_variant) else 1.2
+				current_attack_duration = maxf(atk_len, 0.7)
+				current_attack_hit_time = current_attack_duration * 0.51
 
 			if anim_player.has_animation(current_attack_variant):
 				anim_player.play(current_attack_variant, 0.15)
