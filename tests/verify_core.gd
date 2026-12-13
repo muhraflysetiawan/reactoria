@@ -253,6 +253,37 @@ func _run_all_checks() -> void:
 	assert(is_instance_valid(gun_inst) and is_instance_valid(spear_inst), "Cached weapons preserved across swap")
 	assert(gun_inst.visible == false and spear_inst.visible == true, "Swap toggled visibility cleanly")
 
+	# Test shortcut [P] cycles through all 8 weapons cleanly and returns to original weapon
+	assert(InputMap.has_action("cycle_test_weapon"), "Expected cycle_test_weapon action mapped to [P]")
+	var seen_weapon_ids: Array[String] = []
+	for _w_idx in game_data_autoload.WEAPONS.size():
+		var p_ev := InputEventKey.new()
+		p_ev.physical_keycode = KEY_P
+		p_ev.pressed = true
+		player._unhandled_input(p_ev)
+		var cur_id: String = str(game_data_autoload.get_weapon_data().get("id", ""))
+		assert(not seen_weapon_ids.has(cur_id), "Shortcut [P] repeated weapon early: %s" % cur_id)
+		seen_weapon_ids.append(cur_id)
+	assert(seen_weapon_ids.size() == game_data_autoload.WEAPONS.size(), "Shortcut [P] must visit all %d weapons" % game_data_autoload.WEAPONS.size())
+	assert(str(game_data_autoload.get_weapon_data().get("id", "")) == "naoh_spear", "Full cycle returns to starting weapon")
+	assert(is_instance_valid(spear_inst) and spear_inst.visible == true, "Starting weapon remains active after full [P] cycle")
+
+	# Normal golem hits can be parried; special golem hits (can_parry = false) bypass parry
+	var hp_before: float = player.current_health
+	player.attack_cooldown_timer = 0.0
+	player.perform_parry()
+	assert(player.is_parrying == true, "Melee weapon enters parry state")
+	earth_golem._apply_player_hit(player, 20.0, Vector3.ZERO)
+	assert(is_equal_approx(player.current_health, hp_before), "Normal golem attack parried cleanly")
+	assert(player.is_parrying == false, "Successful parry consumes parry state")
+
+	player.attack_cooldown_timer = 0.0
+	player.perform_parry()
+	assert(player.is_parrying == true, "Re-entered parry state for special test")
+	earth_golem._apply_player_hit(player, 36.0, Vector3.ZERO, false)
+	assert(is_equal_approx(player.current_health, hp_before - 36.0), "Special golem attack bypasses parry")
+	assert(player.is_parrying == false, "Unparryable hit breaks parry guard")
+
 	# VfxPool bounded node count under stress
 	for i in 30:
 		game_data_autoload.spawn_spark_burst(main_inst, Vector3.ZERO, Color.CYAN)
@@ -266,6 +297,146 @@ func _run_all_checks() -> void:
 	var settings_ui := battle_ov.get_node("SettingsPanel")
 	assert(health_ui.is_processing() == false, "Idle HealthBarUI _process should be off")
 	assert(settings_ui.is_processing_input() == false, "Hidden SettingsPanel _input should be off")
+
+	# Combat game-feel checks: all 10 scenarios (miss, normal, heavy, critical, multi-hit, rapid hits, death in hit-stop, continuous combo, zero camera drift, transition/pause safety)
+	var cf_script := preload("res://scripts/combat_feedback.gd")
+	battle_ov._bind_arena_entities()
+	game_data_autoload.reset_time_scale()
+	battle_ov._hit_sparks.clear()
+	battle_ov._impact_rem = 0.0
+	player.shake_intensity = 0.0
+	player._fov_punch = 0.0
+	player._reset_camera_shake_offsets()
+	player.set_process(false)
+	assert(game_data_autoload.is_processing() == false and is_equal_approx(Engine.time_scale, 1.0), "Idle GameData time-scale _process off")
+	assert(player.is_processing() == false, "Idle PlayerController _process off when not shaking")
+
+	var cam_orig_pos: Vector3 = player.camera.position
+	var arm_orig_pos: Vector3 = player.spring_arm.position
+
+	# Switch player to melee spear (neutral 1.0x against Earth when status is empty) and position far away for Scenario 1
+	if not player.current_weapon_type in ["sword", "hammer", "spear"]:
+		player._try_swap_weapon(-1)
+	earth_golem.active_status = ""
+	earth_golem.status_timer = 0.0
+	earth_golem.max_health = 2000.0
+	earth_golem.current_health = 2000.0
+	earth_golem._set_state(earth_golem.State.IDLE)
+
+	# Scenario 1: Player attacks but misses -> zero hit-stop, zero spark, zero shake
+	player.global_position = Vector3(0.0, 0.5, -30.0)
+	earth_golem.global_position = Vector3(0.0, 0.5, 30.0)
+	player._detect_sword_hits(45.0, 2.5, 1, false, 6.0)
+	assert(is_equal_approx(Engine.time_scale, 1.0) and game_data_autoload._hitstop_rem == 0.0, "Scenario 1: Miss must not trigger hit-stop")
+	assert(battle_ov._hit_sparks.is_empty(), "Scenario 1: Miss must not spawn hit spark")
+	assert(is_equal_approx(player.shake_intensity, 0.0), "Scenario 1: Miss must not trigger screen shake")
+
+	# Scenario 2: Normal hit (Combo 1) -> 2-4 frames (~0.048s), subtle shake, normal flash & stun
+	player.global_position = Vector3(0.0, 0.5, 0.0)
+	player.rotation = Vector3.ZERO # forward is -Z
+	earth_golem.global_position = Vector3(0.0, 0.5, -1.6)
+	player._detect_sword_hits(45.0, 2.8, 1, false, 6.0)
+	assert(game_data_autoload._hitstop_rem >= 0.033 and game_data_autoload._hitstop_rem <= 0.067, "Scenario 2: Normal hit-stop within 2-4 frames @60fps")
+	assert(is_equal_approx(Engine.time_scale, 0.01), "Scenario 2: Gameplay frozen at 0.01 scale")
+	assert(battle_ov._hit_sparks.size() == 1 and int(battle_ov._hit_sparks[0]["tier"]) == cf_script.Tier.NORMAL, "Scenario 2: Normal directional spark spawned")
+	assert(is_equal_approx(player.shake_intensity, 0.08), "Scenario 2: Normal subtle camera shake")
+	assert(earth_golem.current_state == earth_golem.State.HIT and is_equal_approx(earth_golem.hit_stun_duration, 0.30), "Scenario 2: Normal hit stun applied")
+	assert(earth_golem._body_meshes[0].material_override != null, "Scenario 2: Hit flash material override active")
+	game_data_autoload.reset_time_scale()
+	battle_ov._hit_sparks.clear()
+	player.shake_intensity = 0.0
+
+	# Scenario 3: Heavy attack (Combo 3) -> 4-7 frames (~0.085s), interrupts enemy attack + post-stun attack cooldown guard
+	earth_golem._set_state(earth_golem.State.ATTACK)
+	earth_golem.attack_timer = 0.0
+	player._detect_sword_hits(75.0, 3.0, 3, true, 10.0)
+	assert(game_data_autoload._hitstop_rem >= 0.066 and game_data_autoload._hitstop_rem <= 0.117, "Scenario 3: Heavy hit-stop within 4-7 frames @60fps")
+	assert(battle_ov._hit_sparks.size() == 1 and int(battle_ov._hit_sparks[0]["tier"]) == cf_script.Tier.HEAVY, "Scenario 3: Heavy spark spawned")
+	assert(is_equal_approx(player.shake_intensity, 0.135), "Scenario 3: Stronger heavy camera shake")
+	assert(earth_golem.current_state == earth_golem.State.HIT and is_equal_approx(earth_golem.hit_stun_duration, 0.48), "Scenario 3: Heavy attack interrupts Golem attack into Hit Stun")
+	assert(earth_golem.attack_timer > 0.0, "Scenario 3: Interrupted enemy prevented from immediately re-attacking")
+	game_data_autoload.reset_time_scale()
+	battle_ov._hit_sparks.clear()
+	player.shake_intensity = 0.0
+
+	# Scenario 4: Critical hit (Combo 4 Finisher & Chemical Reaction promotion) -> 6-10 frames (~0.125s)
+	earth_golem.active_status = "acid"
+	earth_golem.status_timer = 5.0
+	player._detect_sword_hits(95.0, 3.2, 4, false, 13.0)
+	assert(game_data_autoload._hitstop_rem >= 0.10 and game_data_autoload._hitstop_rem <= 0.167, "Scenario 4: Critical hit-stop within 6-10 frames @60fps")
+	assert(battle_ov._hit_sparks.size() == 1 and int(battle_ov._hit_sparks[0]["tier"]) == cf_script.Tier.CRITICAL, "Scenario 4: Critical spark spawned")
+	assert(is_equal_approx(player.shake_intensity, 0.185), "Scenario 4: Critical camera shake")
+	assert(earth_golem.hit_stun_duration >= 0.72, "Scenario 4: Critical/reaction stagger stun >= 0.72s")
+	game_data_autoload.reset_time_scale()
+	battle_ov._hit_sparks.clear()
+	player.shake_intensity = 0.0
+
+	# Scenario 5: Multiple enemies hit simultaneously -> 1 spark per enemy, non-additive hit-stop & shake
+	var second_golem := (load("res://scenes/golem_ice.tscn") as PackedScene).instantiate()
+	enemies_node.add_child(second_golem)
+	second_golem.max_health = 1000.0
+	second_golem.current_health = 1000.0
+	earth_golem.global_position = Vector3(-1.0, 0.5, -1.2)
+	second_golem.global_position = Vector3(1.0, 0.5, -1.2)
+	player._detect_sword_hits(60.0, 3.0, 3, true, 10.0)
+	assert(battle_ov._hit_sparks.size() == 2, "Scenario 5: Simultaneous multi-hit spawns exactly 1 spark per hit enemy")
+	assert(is_equal_approx(game_data_autoload._hitstop_rem, 0.085), "Scenario 5: Simultaneous multi-hit does not double hit-stop duration")
+	assert(is_equal_approx(player.shake_intensity, 0.135), "Scenario 5: Simultaneous multi-hit does not double camera shake")
+
+	# Scenario 6 & 8: Rapid consecutive hits & continuous 4-step combo cycling
+	for step_i in [1, 2, 3, 4, 1]:
+		player.attack_cooldown_timer = 0.0
+		player._pending_hit_timer = 0.0
+		player.perform_sword_attack()
+		assert(player.is_attacking == true, "Scenario 8: Continuous combo step %d started" % step_i)
+		player._detect_sword_hits(40.0, 3.0, step_i, true, 6.0)
+	assert(battle_ov._hit_sparks.size() <= 6, "Scenario 6: Rapid hit sparks bounded by ring cap (<= 6)")
+	player._cancel_pending_hit()
+	player.is_attacking = false
+
+	# Scenario 7: Enemy dies during active hit-stop -> clean DEAD state, removed from enemies group, no invalid refs
+	second_golem.current_health = 15.0
+	game_data_autoload.trigger_hit_stop(0.08, 0.01)
+	second_golem.take_damage(50.0, game_data_autoload.get_weapon_data(), true, -1.0, true, 1, second_golem.global_position, Vector3.FORWARD)
+	assert(second_golem.current_state == second_golem.State.DEAD, "Scenario 7: Enemy enters DEAD cleanly during hit-stop")
+	assert(not second_golem.is_in_group("enemies"), "Scenario 7: Dead enemy immediately removed from enemies group")
+	assert(second_golem.is_processing() == false, "Scenario 7: Dead enemy disables hit-jitter _process")
+
+	# Scenario 9: Repeated camera shake & smooth recovery -> zero camera positional or rotational drift
+	for _s in 12:
+		player.add_screen_shake(0.18, 3.5)
+		player._shake_last_usec = Time.get_ticks_usec() - 16000
+		player._process(0.016)
+	for _r in 40:
+		player._shake_last_usec = Time.get_ticks_usec() - 35000
+		player._process(0.035)
+	assert(is_equal_approx(player.shake_intensity, 0.0) and player.is_processing() == false, "Scenario 9: Shake decays to 0 and disables _process")
+	assert(player.camera.position.is_equal_approx(cam_orig_pos) and player.spring_arm.position.is_equal_approx(arm_orig_pos), "Scenario 9: Zero camera or spring_arm positional drift")
+	assert(is_zero_approx(player.camera.h_offset) and is_zero_approx(player.camera.v_offset) and is_zero_approx(player.camera.rotation.z), "Scenario 9: Camera offsets & roll restored exactly to 0")
+
+	# Scenario 10: Pause & transition reset safety while hit-stop, slow-mo, impact frame & sparks are active
+	game_data_autoload.trigger_slow_mo(0.5, 0.25, 0.2)
+	game_data_autoload.trigger_hit_stop(0.08, 0.01)
+	game_data_autoload.trigger_impact_frame(Color.CYAN, 0.32, 0.08, true, true)
+	assert(is_equal_approx(Engine.time_scale, 0.01) and battle_ov._impact_rem > 0.0, "Scenario 10: Active freeze & overlay before pause")
+	battle_ov._open_pause()
+	assert(battle_ov._impact_rem == 0.0 and battle_ov._hit_sparks.is_empty() and is_equal_approx(Engine.time_scale, 1.0) and game_data_autoload.is_processing() == false, "Scenario 10: Pause clears overlays and restores time_scale = 1.0")
+	battle_ov._resume_game()
+
+	# Sword smear frame windup delay, spline trail surface & reset check
+	spear_inst.play_attack_effect(4, 0.12)
+	assert(spear_inst._smear_delay > 0.1 and spear_inst._smear_boost > 1.35, "Smear frame delays for anticipation & boosts finisher arc")
+	spear_inst.play_attack_effect(2, 0.0)
+	var orig_spear_rot := spear_inst.rotation
+	for step_rot in [0.0, 0.45, 0.90, 1.35]:
+		spear_inst.rotation.y = orig_spear_rot.y + step_rot
+		spear_inst._process(0.016)
+	spear_inst.rotation = orig_spear_rot
+	assert(spear_inst.trail_material is ShaderMaterial, "Fluid slash trail uses inline ShaderMaterial")
+	assert(spear_inst._trail_mesh != null and spear_inst._trail_mesh.get_surface_count() == 1, "Swinging weapon builds smooth spline trail surface")
+	spear_inst.set_weapon_active(false)
+	assert(spear_inst.is_processing() == false and spear_inst.scale == spear_inst._base_scale, "Deactivating weapon resets smear stretch & _process")
+	assert(spear_inst._trail_mesh.get_surface_count() == 0, "Deactivating weapon clears trail surfaces")
 
 	root.remove_child(main_inst)
 	main_inst.free()
@@ -346,6 +517,14 @@ func _run_all_checks() -> void:
 	assert(battle_ov_m.combat_hints_panel.visible == false, "Desktop keyboard CombatHintsPanel hidden on mobile")
 	assert(bool(mobile_ctrl._circle_buttons["reload"]["visible"]) == true, "Reload button visible for HCl Gun")
 	assert(mobile_ctrl._circle_buttons["secondary"]["label"] == "CHARGE", "Gun secondary label is CHARGE")
+	assert(mobile_ctrl._circle_buttons["attack"]["icon"] == "attack_ranged", "Gun attack icon is attack_ranged")
+	assert(mobile_ctrl._circle_buttons["secondary"]["icon"] == "charge", "Gun secondary icon is charge")
+	assert(mobile_ctrl._circle_buttons["dodge"]["icon"] == "dodge", "Dodge button uses dodge icon")
+	assert(mobile_ctrl._circle_buttons["jump"]["icon"] == "jump", "Jump button uses jump icon")
+	assert(mobile_ctrl._circle_buttons["lock_on"]["icon"] == "lock_on", "Lock-on button uses lock_on icon")
+	assert(mobile_ctrl._circle_buttons["reload"]["icon"] == "", "Reload button keeps text label")
+	for icon_key: String in mobile_ctrl.ICON_TEXTURES:
+		assert(mobile_ctrl.ICON_TEXTURES[icon_key] is Texture2D, "Valid Texture2D for mobile icon %s" % icon_key)
 	assert(mobile_ctrl._swap_visible == true, "Swap pill visible when 2 weapons equipped")
 
 	# Simultaneous 3-finger test: Finger 0 (joystick sprint) + Finger 1 (camera drag) + Finger 2 (swap & bow aim)
@@ -389,6 +568,8 @@ func _run_all_checks() -> void:
 	assert(game_data_autoload.active_slot == 1 and player_m.is_bow_equipped == true, "Finger 2 swap equipped KOH Bow")
 	assert(bool(mobile_ctrl._circle_buttons["reload"]["visible"]) == false, "Reload button hidden for Bow")
 	assert(mobile_ctrl._circle_buttons["secondary"]["label"] == "BIDIK", "Bow secondary label switched to BIDIK")
+	assert(mobile_ctrl._circle_buttons["attack"]["icon"] == "attack_ranged", "Bow attack icon is attack_ranged")
+	assert(mobile_ctrl._circle_buttons["secondary"]["icon"] == "aim", "Bow secondary icon switched to aim")
 	assert(player_m.mobile_sprint_active == true, "Finger 0 sprint preserved across weapon swap")
 
 	var st2_aim := InputEventScreenTouch.new()
@@ -416,6 +597,13 @@ func _run_all_checks() -> void:
 	assert(mobile_ctrl.visible == false and paused == true, "Pause hides MobileControls")
 	battle_ov_m._resume_game()
 	assert(mobile_ctrl.visible == true and paused == false, "Resume restores MobileControls")
+
+	# Melee state switches attack/secondary icons back to sword & parry
+	player_m.is_bow_equipped = false
+	player_m.is_gun_equipped = false
+	mobile_ctrl._recompute_layout()
+	assert(mobile_ctrl._circle_buttons["attack"]["icon"] == "attack_melee", "Melee attack icon is attack_melee")
+	assert(mobile_ctrl._circle_buttons["secondary"]["icon"] == "parry", "Melee secondary icon is parry")
 
 	root.remove_child(main_mobile)
 	main_mobile.free()

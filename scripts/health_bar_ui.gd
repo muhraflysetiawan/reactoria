@@ -37,6 +37,7 @@ var heart_tween: Tween = null
 
 var current_shake_time: float = 0.0
 var current_shake_trauma: float = 0.0
+var _shake_last_usec: int = 0
 var heart_base_pos: Vector2 = Vector2.ZERO
 
 var hp_bar_mat: ShaderMaterial = null
@@ -72,9 +73,12 @@ func _connect_to_player() -> void:
 			set_health(player.current_health, player.max_health, false)
 
 
-func _process(delta: float) -> void:
+func _process(_delta: float) -> void:
+	var now_usec := Time.get_ticks_usec()
+	var real_dt := clampf(float(now_usec - _shake_last_usec) * 0.000001, 0.0, 0.1)
+	_shake_last_usec = now_usec
 	if current_shake_time > 0.0:
-		current_shake_time = maxf(current_shake_time - delta, 0.0)
+		current_shake_time = maxf(current_shake_time - real_dt, 0.0)
 		var progress := current_shake_time / maxf(0.001, shake_duration)
 		var intensity := pow(progress, 1.4) * max_shake_offset * current_shake_trauma
 
@@ -89,12 +93,13 @@ func _process(delta: float) -> void:
 func trigger_shake(damage_amount: float = 20.0) -> void:
 	current_shake_time = shake_duration
 	current_shake_trauma = clampf(damage_amount / 20.0, 0.5, 1.5)
+	_shake_last_usec = Time.get_ticks_usec()
 	set_process(true)
 
 	if heart_shake and heart_icon:
 		if heart_tween and heart_tween.is_valid():
 			heart_tween.kill()
-		heart_tween = create_tween().set_parallel(true)
+		heart_tween = create_tween().set_parallel(true).set_ignore_time_scale(true)
 		heart_shake.scale = Vector2(heart_punch_scale, heart_punch_scale)
 		heart_tween.tween_property(heart_shake, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
@@ -127,7 +132,7 @@ func set_health(new_health: float, new_max_health: float = -1.0, animate: bool =
 
 	if hp_tween and hp_tween.is_valid():
 		hp_tween.kill()
-	hp_tween = create_tween().set_parallel(true)
+	hp_tween = create_tween().set_parallel(true).set_ignore_time_scale(true)
 	hp_tween.tween_method(_set_hp_fill, displayed_hp_ratio, target_ratio, hp_bar_tween_duration).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 
 	if is_damage:
@@ -139,7 +144,7 @@ func set_health(new_health: float, new_max_health: float = -1.0, animate: bool =
 
 	if ghost_tween and ghost_tween.is_valid():
 		ghost_tween.kill()
-	ghost_tween = create_tween()
+	ghost_tween = create_tween().set_ignore_time_scale(true)
 
 	if is_damage:
 		ghost_tween.tween_interval(ghost_bar_delay)
@@ -149,7 +154,7 @@ func set_health(new_health: float, new_max_health: float = -1.0, animate: bool =
 
 	if text_tween and text_tween.is_valid():
 		text_tween.kill()
-	text_tween = create_tween()
+	text_tween = create_tween().set_ignore_time_scale(true)
 	text_tween.tween_method(_update_text_tween_step, displayed_hp_number, current_health, hp_bar_tween_duration)
 
 

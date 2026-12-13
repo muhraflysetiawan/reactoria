@@ -17,6 +17,7 @@ var _ray_query: PhysicsRayQueryParameters3D = null
 
 var hit_sfx: AudioStream = null
 var source_weapon: Dictionary = {}
+var is_heavy_hit: bool = false
 
 @onready var trail_particles: CPUParticles3D = get_node_or_null("TrailParticles")
 @onready var hit_audio: AudioStreamPlayer3D = get_node_or_null("HitAudio")
@@ -102,14 +103,14 @@ func _handle_collision(target: Node) -> void:
 		enemy = enemy.get_parent()
 
 	if enemy.has_method("take_damage"):
-		enemy.take_damage(damage, source_weapon)
+		var push := Vector3(direction.x, 0.25, direction.z).normalized()
+		var base_tier := 1 if is_heavy_hit else 0
+		enemy.take_damage(damage, source_weapon, true, -1.0, is_heavy_hit, base_tier, global_position, direction)
 		if "velocity" in enemy:
-			var push := direction
-			push.y = 0.25
-			enemy.velocity += push.normalized() * knockback_force
-
-	if get_parent():
-		GameData.spawn_spark_burst(get_parent(), global_position, trail_color, 16, 0.35, 0.05, 3.0, 6.0, -5.0)
+			enemy.velocity += push * knockback_force
+	elif get_parent():
+		# Environment miss impact: minor dust burst only, no hit-stop or screen shake
+		GameData.spawn_spark_burst(get_parent(), global_position, trail_color, 8, 0.24, 0.035, 1.8, 3.8, -5.0)
 
 	if hit_sfx and hit_audio:
 		hit_audio.stream = hit_sfx

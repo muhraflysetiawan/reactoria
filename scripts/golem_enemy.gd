@@ -12,6 +12,7 @@ signal died(golem: Node)
 signal hit_taken(golem: Node)
 
 const DEBUG_COMBAT: bool = false
+const CombatFeedbackRef := preload("res://scripts/combat_feedback.gd")
 const STEER_INTERVAL: float = 0.10
 const STEER_ANGLES_RAD: PackedFloat32Array = [0.0, 0.610865, -0.610865, 1.22173, -1.22173]
 
@@ -29,7 +30,6 @@ static var _hit_sphere_cache: Dictionary = {}
 static var _telegraph_mesh_cache: Dictionary = {}
 static var _telegraph_mat_cache: Dictionary = {}
 static var _thunderstruck_anim: Animation = null
-static var _shared_flash_mat: StandardMaterial3D = null
 
 @export_group("Golem Identity")
 @export var element_type: Element = Element.EARTH
@@ -75,6 +75,11 @@ var current_attack_variant: String = ""
 var current_attack_duration: float = 1.0
 var current_attack_hit_time: float = 0.35
 var has_dealt_damage_this_attack: bool = false
+var _attack_glinted: bool = false
+var hit_stun_duration: float = 0.4
+var _hit_jitter_timer: float = 0.0
+var _jitter_last_usec: int = 0
+var _model_base_pos: Vector3 = Vector3.ZERO
 var _action_token: int = 0
 
 var label_title: Label3D = null
@@ -83,7 +88,6 @@ var label_status: Label3D = null
 var model_node: Node3D = null
 var collision_shape: CollisionShape3D = null
 var _body_meshes: Array[MeshInstance3D] = []
-var _flash_seq: int = 0
 
 var _steer_ray_query: PhysicsRayQueryParameters3D = null
 var _steer_timer: float = 0.0
@@ -119,6 +123,7 @@ static func _get_shared_hit_sphere(radius: float) -> SphereShape3D:
 
 
 func _ready() -> void:
+	set_process(false)
 	add_to_group("enemies")
 	spawn_point = global_position
 	current_health = max_health
@@ -134,6 +139,7 @@ func _ready() -> void:
 	model_node = get_node_or_null("Model")
 	collision_shape = get_node_or_null("CollisionShape3D")
 	if model_node:
+		_model_base_pos = model_node.position
 		_scan_model_hierarchy(model_node)
 
 	if anim_player:
@@ -262,6 +268,37 @@ func _update_hp_display() -> void:
 		label_hp.modulate = Color(0.95, 0.25, 0.2)
 
 
+func _exit_tree() -> void:
+	CombatFeedbackRef.clear_flash(_body_meshes)
+
+
+func _start_hit_jitter(duration: float) -> void:
+	if not model_node or current_state == State.DEAD:
+		return
+	_hit_jitter_timer = maxf(_hit_jitter_timer, duration)
+	_jitter_last_usec = Time.get_ticks_usec()
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	if current_state == State.DEAD or not model_node or get_tree().paused:
+		if model_node and current_state != State.DEAD:
+			model_node.position = _model_base_pos
+		_hit_jitter_timer = 0.0
+		set_process(false)
+		return
+	var now_usec := Time.get_ticks_usec()
+	var real_dt := clampf(float(now_usec - _jitter_last_usec) * 0.000001, 0.0, 0.1)
+	_jitter_last_usec = now_usec
+	_hit_jitter_timer -= real_dt
+	if _hit_jitter_timer <= 0.0:
+		_hit_jitter_timer = 0.0
+		model_node.position = _model_base_pos
+		set_process(false)
+	else:
+		model_node.position = _model_base_pos + Vector3(randf_range(-0.075, 0.075), 0.0, randf_range(-0.075, 0.075))
+
+
 func _physics_process(delta: float) -> void:
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -368,6 +405,18 @@ func _physics_process(delta: float) -> void:
 				to_p.y = 0.0
 				_rotate_towards(to_p.normalized(), delta * 2.0)
 
+			if anim_player and current_attack_hit_time > 0.05:
+				var windup_end := current_attack_hit_time * 0.72
+				if state_timer < windup_end:
+					anim_player.speed_scale = 0.80
+				elif state_timer < current_attack_hit_time + 0.14:
+					anim_player.speed_scale = 1.32
+					if not _attack_glinted:
+						_attack_glinted = true
+						CombatFeedbackRef.apply_hit_flash(self, _body_meshes, 0, 0.055, true)
+				else:
+					anim_player.speed_scale = 1.0
+
 			if state_timer >= current_attack_hit_time and not has_dealt_damage_this_attack:
 				has_dealt_damage_this_attack = true
 				if current_attack_variant == "Spesial Attack":
@@ -382,7 +431,7 @@ func _physics_process(delta: float) -> void:
 		State.HIT:
 			velocity.x = lerpf(velocity.x, 0.0, 8.0 * delta)
 			velocity.z = lerpf(velocity.z, 0.0, 8.0 * delta)
-			if state_timer >= 0.4:
+			if state_timer >= hit_stun_duration:
 				if dist_to_player <= attack_range:
 					_set_state(State.ATTACK if attack_timer <= 0.0 else State.IDLE)
 				elif player_alive:
@@ -416,8 +465,9 @@ func _set_state(new_state: State) -> void:
 			if anim_player.has_animation("Running"):
 				anim_player.play("Running", 0.2)
 		State.ATTACK:
-			anim_player.speed_scale = 1.0
+			anim_player.speed_scale = 0.80
 			has_dealt_damage_this_attack = false
+			_attack_glinted = false
 
 			var can_special := special_attack_timer <= 0.0 and (special_attack_scene != null or anim_player.has_animation("Spesial Attack"))
 			if can_special:
@@ -442,10 +492,16 @@ func _set_state(new_state: State) -> void:
 			_spawn_attack_telegraph()
 		State.HIT:
 			anim_player.speed_scale = 1.0
+			attack_timer = maxf(attack_timer, attack_cooldown * 0.75)
 			_play_golem_sfx("res://assets/audio/sword_hit.wav", 0.7, -3.0)
 			if anim_player.has_animation("Hit"):
-				anim_player.play("Hit", 0.1)
+				anim_player.play("Hit", 0.08)
+				anim_player.seek(0.0, true)
 		State.DEAD:
+			_hit_jitter_timer = 0.0
+			set_process(false)
+			if model_node:
+				model_node.position = _model_base_pos
 			remove_from_group("enemies")
 			active_status = ""
 			status_timer = 0.0
@@ -561,11 +617,11 @@ func _radial_knockback(origin: Vector3, y_lift: float, force: float) -> Vector3:
 	return dir.normalized() * force
 
 
-func _apply_player_hit(target: Node, dmg: float, impulse: Vector3) -> void:
+func _apply_player_hit(target: Node, dmg: float, impulse: Vector3, can_parry: bool = true) -> void:
 	if "velocity" in target:
 		target.velocity += impulse
 	if target.has_method("take_damage"):
-		target.take_damage(dmg)
+		target.take_damage(dmg, can_parry)
 
 
 func _attach_hit_sphere(parent_node: Node3D, radius: float, hit_cb: Callable) -> void:
@@ -646,7 +702,7 @@ func _execute_shinra_tensei(parent_scene: Node) -> void:
 
 	if _is_player_alive() and global_position.distance_to(player.global_position) <= 7.0:
 		var dmg := _get_outgoing_damage(special_attack_damage)
-		_apply_player_hit(player, dmg, _radial_knockback(global_position, 0.35, 22.0))
+		_apply_player_hit(player, dmg, _radial_knockback(global_position, 0.35, 22.0), false)
 
 
 func _execute_doton_doryuheki(parent_scene: Node) -> void:
@@ -690,7 +746,7 @@ func _execute_doton_doryuheki(parent_scene: Node) -> void:
 		var wall_spawn_pos := global_position + forward * forward_dist
 		if wall_spawn_pos.distance_to(player.global_position) <= 3.6:
 			var dmg := _get_outgoing_damage(special_attack_damage)
-			_apply_player_hit(player, dmg, _radial_knockback(global_position, 0.8, 16.0))
+			_apply_player_hit(player, dmg, _radial_knockback(global_position, 0.8, 16.0), false)
 
 
 func _cleanup_spikes(spikes: Array[Node3D]) -> void:
@@ -770,7 +826,7 @@ func _execute_ice_spike(parent_scene: Node, token: int) -> void:
 			if not is_instance_valid(spike):
 				return
 			if body.is_in_group("player") or body == player:
-				_apply_player_hit(body, spike_dmg, shoot_dir * 8.0 + Vector3.UP * 2.5)
+				_apply_player_hit(body, spike_dmg, shoot_dir * 8.0 + Vector3.UP * 2.5, false)
 			spike.queue_free()
 		)
 
@@ -854,7 +910,7 @@ func _execute_throw_lava_ball(parent_scene: Node, token: int) -> void:
 		if not is_instance_valid(ball):
 			return
 		if body.is_in_group("player") or body == player:
-			_apply_player_hit(body, lava_dmg, throw_dir * 14.0 + Vector3.UP * 3.0)
+			_apply_player_hit(body, lava_dmg, throw_dir * 14.0 + Vector3.UP * 3.0, false)
 			if body.has_method("apply_burn"):
 				body.apply_burn(5.0, 3, 1.0)
 		ball.queue_free()
@@ -924,7 +980,7 @@ func _execute_thunderstruck(parent_scene: Node, token: int) -> void:
 
 	if _is_player_alive() and strike_pos.distance_to(player.global_position) <= 4.2:
 		var dmg := _get_outgoing_damage(special_attack_damage)
-		_apply_player_hit(player, dmg, _radial_knockback(strike_pos, 0.6, 16.0))
+		_apply_player_hit(player, dmg, _radial_knockback(strike_pos, 0.6, 16.0), false)
 
 	tree.create_timer(1.0, false).timeout.connect(func():
 		if is_instance_valid(effect):
@@ -963,9 +1019,9 @@ func _apply_status_dot(dot_dmg: float) -> void:
 		_set_state(State.DEAD)
 
 
-func take_damage(amount: float, weapon_data: Dictionary = {}, allow_reaction: bool = true) -> void:
+func take_damage(amount: float, weapon_data: Dictionary = {}, allow_reaction: bool = true, stun_duration: float = -1.0, can_interrupt: bool = false, base_tier: int = 0, hit_pos: Vector3 = Vector3.ZERO, hit_dir: Vector3 = Vector3.ZERO) -> int:
 	if current_state == State.DEAD:
-		return
+		return -1
 
 	var vuln_mult := 1.0
 	if active_status == "acid":
@@ -974,11 +1030,14 @@ func take_damage(amount: float, weapon_data: Dictionary = {}, allow_reaction: bo
 		vuln_mult = 1.20
 
 	var total_damage := amount * vuln_mult
+	var elem_mult := 1.0
+	var rx_name := ""
+	var rx_col := Color.WHITE
 	var triggered_stagger := false
 
 	if not weapon_data.is_empty() and allow_reaction:
 		var eval: Dictionary = GameData.evaluate_hit(weapon_data, element_type, active_status)
-		var elem_mult: float = float(eval["multiplier"])
+		elem_mult = float(eval["multiplier"])
 		var rx_bonus: float = float(eval["reaction_bonus"])
 		total_damage = amount * vuln_mult * elem_mult + rx_bonus
 
@@ -996,11 +1055,11 @@ func take_damage(amount: float, weapon_data: Dictionary = {}, allow_reaction: bo
 			status_dps = float(eval["status_dps"])
 		_update_status_display()
 
-		var rx_name: String = eval["reaction_name"]
+		rx_name = eval["reaction_name"]
 		var eff_tag: String = eval["effectiveness_tag"]
 		if not rx_name.is_empty():
 			triggered_stagger = bool(eval["reaction_stagger"])
-			var rx_col: Color = eval["reaction_color"]
+			rx_col = eval["reaction_color"]
 			_spawn_floating_text("%s %d" % [rx_name, roundi(total_damage)], rx_col, 1.35)
 			_spawn_reaction_burst(rx_col)
 			var aoe_rad: float = float(eval["reaction_aoe"])
@@ -1018,12 +1077,28 @@ func take_damage(amount: float, weapon_data: Dictionary = {}, allow_reaction: bo
 	else:
 		_spawn_floating_text("%d" % roundi(total_damage), Color(0.95, 0.92, 0.85), 0.95)
 
+	# 3. Apply damage
 	current_health = maxf(0.0, current_health - total_damage)
 	_update_hp_display()
-	_flash_hit_material()
+
+	var is_killing_blow := current_health <= 0.0
+	var final_tier := CombatFeedbackRef.resolve_tier(base_tier, elem_mult, not rx_name.is_empty(), is_killing_blow)
+	var spec: Dictionary = CombatFeedbackRef.get_spec(final_tier)
+
+	# 4-6. Hit Stop + Oriented Hit Spark + Screen Shake (only on confirmed weapon impacts)
+	if not weapon_data.is_empty():
+		var impact_pos := hit_pos if hit_pos != Vector3.ZERO else (global_position + Vector3(0, 1.2, 0))
+		var impact_dir := hit_dir if not hit_dir.is_zero_approx() else Vector3.UP
+		var fx_col: Color = rx_col if not rx_name.is_empty() else weapon_data.get("trail_color", Color(0.2, 0.85, 1.0))
+		GameData.emit_combat_feedback(get_parent(), impact_pos, impact_dir, fx_col, final_tier, false)
+
+	# 7. Tiered Hit Flash + unscaled micro-jitter
+	CombatFeedbackRef.apply_hit_flash(self, _body_meshes, final_tier)
+	_start_hit_jitter(0.15 if final_tier >= CombatFeedbackRef.Tier.HEAVY else 0.09)
 	hit_taken.emit(self)
 
-	if current_health <= 0.0:
+	# 8. Hit Stun or Death transition
+	if is_killing_blow:
 		is_aggroed = false
 		_set_state(State.DEAD)
 	else:
@@ -1033,8 +1108,13 @@ func take_damage(amount: float, weapon_data: Dictionary = {}, allow_reaction: bo
 			to_p.y = 0.0
 			if not to_p.is_zero_approx():
 				_rotate_towards(to_p.normalized(), 1.0)
-		if triggered_stagger or current_state != State.ATTACK:
+		var resolved_stun := stun_duration if stun_duration > 0.0 else float(spec["stun_sec"])
+		var resolved_interrupt := can_interrupt or bool(spec["interrupt"]) or triggered_stagger
+		if resolved_interrupt or current_state != State.ATTACK:
+			hit_stun_duration = maxf(resolved_stun, 0.72) if triggered_stagger else maxf(0.18, resolved_stun)
 			_set_state(State.HIT)
+
+	return final_tier
 
 
 func _spawn_floating_text(msg: String, col: Color, scale_mult: float = 1.0) -> void:
@@ -1057,27 +1137,6 @@ func _spawn_reaction_burst(col: Color) -> void:
 	var pos := global_position + Vector3(0, 1.25, 0)
 	GameData.spawn_spark_burst(parent_node, pos, col, 28, 0.55, 0.08, 3.5, 7.5, -2.5, 180.0, 0.95, 4.0)
 	_play_golem_sfx("res://assets/audio/water_sword/charged-slash.mp3", 1.35, -4.0, pos)
-
-
-func _flash_hit_material() -> void:
-	if _body_meshes.is_empty() or not is_inside_tree() or not get_tree():
-		return
-	if _shared_flash_mat == null:
-		# Single-pass opaque unshaded flash: menghindari render ulang mesh kedua kali di pass transparan
-		_shared_flash_mat = StandardMaterial3D.new()
-		_shared_flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_shared_flash_mat.albedo_color = Color(1.0, 0.95, 0.85, 1.0)
-	_flash_seq += 1
-	var my_seq := _flash_seq
-	for m in _body_meshes:
-		if is_instance_valid(m):
-			m.material_override = _shared_flash_mat
-	get_tree().create_timer(0.065, false).timeout.connect(func():
-		if my_seq == _flash_seq:
-			for m in _body_meshes:
-				if is_instance_valid(m):
-					m.material_override = null
-	)
 
 
 func _spawn_attack_telegraph() -> void:

@@ -38,6 +38,15 @@ var _recent_target_timer: float = 0.0
 var _vignette_color: Color = Color(0.88, 0.22, 0.22, 0.0)
 var _vignette_alpha: float = 0.0
 var _parry_flash_timer: float = 0.0
+var _impact_tint: Color = Color.WHITE
+var _impact_alpha: float = 0.0
+var _impact_dur: float = 0.06
+var _impact_rem: float = 0.0
+var _impact_radial: bool = false
+var _impact_dramatic: bool = false
+var _impact_last_usec: int = 0
+var _ui_last_usec: int = 0
+var _hit_sparks: Array[Dictionary] = []
 var _had_canvas_draw: bool = false
 
 var _target_fill_sb: StyleBoxFlat = null
@@ -55,6 +64,7 @@ static func _set_label_if_changed(lbl: Label, txt: String) -> void:
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	_ui_last_usec = Time.get_ticks_usec()
 	modal_root.visible = false
 
 	var base_fill := target_hp_bar.get_theme_stylebox("fill") as StyleBoxFlat
@@ -69,6 +79,10 @@ func _ready() -> void:
 	pause_button.pressed.connect(_on_pause_button_pressed)
 	if not GameData.touch_controls_changed.is_connected(_on_touch_controls_changed):
 		GameData.touch_controls_changed.connect(_on_touch_controls_changed)
+	if not GameData.impact_frame_requested.is_connected(_on_impact_frame_requested):
+		GameData.impact_frame_requested.connect(_on_impact_frame_requested)
+	if not GameData.hit_spark_requested.is_connected(_on_hit_spark_requested):
+		GameData.hit_spark_requested.connect(_on_hit_spark_requested)
 
 	settings_panel.closed.connect(_on_settings_closed)
 	call_deferred("_bind_arena_entities")
@@ -107,15 +121,30 @@ func _bind_arena_entities() -> void:
 
 
 func _process(delta: float) -> void:
+	var now_usec := Time.get_ticks_usec()
+	var ui_dt := clampf(float(now_usec - _ui_last_usec) * 0.000001, 0.0, 0.1)
+	_ui_last_usec = now_usec
+
 	if _state == OverlayState.PLAYING and not get_tree().paused:
 		if _remaining_enemies > 0:
 			_elapsed_time += delta
 		if _recent_target_timer > 0.0:
-			_recent_target_timer = maxf(0.0, _recent_target_timer - delta)
+			_recent_target_timer = maxf(0.0, _recent_target_timer - ui_dt)
 		if _parry_flash_timer > 0.0:
-			_parry_flash_timer = maxf(0.0, _parry_flash_timer - delta)
+			_parry_flash_timer = maxf(0.0, _parry_flash_timer - ui_dt)
 		if _vignette_alpha > 0.0:
-			_vignette_alpha = maxf(0.0, _vignette_alpha - delta * 1.45)
+			_vignette_alpha = maxf(0.0, _vignette_alpha - ui_dt * 1.45)
+		if _impact_rem > 0.0 or not _hit_sparks.is_empty():
+			var real_dt := clampf(float(now_usec - _impact_last_usec) * 0.000001, 0.0, 0.1)
+			_impact_last_usec = now_usec
+			if _impact_rem > 0.0:
+				_impact_rem = maxf(0.0, _impact_rem - real_dt)
+			for i in range(_hit_sparks.size() - 1, -1, -1):
+				var rem: float = float(_hit_sparks[i]["rem"]) - real_dt
+				if rem <= 0.0:
+					_hit_sparks.remove_at(i)
+				else:
+					_hit_sparks[i]["rem"] = rem
 
 		_refresh_target_panel()
 		_refresh_readiness_strip()
@@ -124,14 +153,16 @@ func _process(delta: float) -> void:
 		if needs_draw or _had_canvas_draw:
 			_had_canvas_draw = needs_draw
 			queue_redraw()
-	elif _vignette_alpha > 0.0 or _had_canvas_draw:
+	elif _vignette_alpha > 0.0 or _impact_rem > 0.0 or not _hit_sparks.is_empty() or _had_canvas_draw:
 		_vignette_alpha = 0.0
+		_impact_rem = 0.0
+		_hit_sparks.clear()
 		_had_canvas_draw = false
 		queue_redraw()
 
 
 func _needs_overlay_draw() -> bool:
-	if _vignette_alpha > 0.01:
+	if _vignette_alpha > 0.01 or _impact_rem > 0.0 or not _hit_sparks.is_empty():
 		return true
 	if _player != null and is_instance_valid(_player.locked_target):
 		return true
@@ -165,12 +196,18 @@ func _draw() -> void:
 		draw_rect(Rect2(0, border, border, vp.y - border * 2.0), col)
 		draw_rect(Rect2(vp.x - border, border, border, vp.y - border * 2.0), col)
 
+	if _impact_rem > 0.0:
+		_draw_impact_frame(vp)
+
 	if _state != OverlayState.PLAYING or get_tree().paused:
 		return
 
 	var cam := get_viewport().get_camera_3d()
 	if not cam:
 		return
+
+	if not _hit_sparks.is_empty():
+		_draw_hit_sparks(cam)
 
 	var lock_tgt: Node3D = _player.locked_target if _player else null
 	if lock_tgt and is_instance_valid(lock_tgt):
@@ -216,6 +253,163 @@ func _draw() -> void:
 		])
 		draw_colored_polygon(pts, marker_col)
 		draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[0]]), Color(0, 0, 0, 0.85), 1.8, true)
+
+
+func _draw_impact_frame(vp: Vector2) -> void:
+	var frac := clampf(_impact_rem / maxf(0.001, _impact_dur), 0.0, 1.0)
+	var center := vp * 0.5
+	var max_r := center.length()
+
+	if _impact_dramatic:
+		# Anime high-contrast 2-beat impact frame (zero screen-reading shader)
+		var ink_beat := frac > 0.52
+		var border_w := minf(vp.x, vp.y) * (0.095 if ink_beat else 0.055)
+		var edge_col := Color(0.02, 0.02, 0.04, 0.78 * frac) if ink_beat else Color(1.0, 1.0, 1.0, 0.42 * frac)
+		draw_rect(Rect2(0.0, 0.0, vp.x, border_w), edge_col)
+		draw_rect(Rect2(0.0, vp.y - border_w, vp.x, border_w), edge_col)
+		draw_rect(Rect2(0.0, border_w, border_w, vp.y - border_w * 2.0), edge_col)
+		draw_rect(Rect2(vp.x - border_w, border_w, border_w, vp.y - border_w * 2.0), edge_col)
+
+		var flash_col := Color(1.0, 1.0, 1.0, _impact_alpha * frac * 0.95) if ink_beat else Color(_impact_tint.r, _impact_tint.g, _impact_tint.b, _impact_alpha * frac * 0.85)
+		draw_rect(Rect2(Vector2.ZERO, vp), flash_col)
+
+		if _impact_radial:
+			var count := 16
+			var inner_r := minf(vp.x, vp.y) * 0.34
+			for i in count:
+				var ang := (TAU * float(i)) / float(count) + 0.14
+				var dir := Vector2(cos(ang), sin(ang))
+				var is_dark := ink_beat and (i % 2 == 0)
+				var line_col := Color(0.02, 0.02, 0.04, 0.88 * frac) if is_dark else Color(1.0, 1.0, 1.0, 0.92 * frac)
+				var start_r := inner_r * (0.90 if (i % 2 == 0) else 1.08)
+				draw_line(center + dir * start_r, center + dir * max_r, line_col, 4.2 if is_dark else 2.6, false)
+		return
+
+	var subtle_col := Color(_impact_tint.r, _impact_tint.g, _impact_tint.b, _impact_alpha * frac)
+	draw_rect(Rect2(Vector2.ZERO, vp), subtle_col)
+	if _impact_radial:
+		var count := 10
+		var inner_r := minf(vp.x, vp.y) * 0.40
+		var line_col := Color(1.0, 1.0, 1.0, 0.65 * frac)
+		for i in count:
+			var ang := (TAU * float(i)) / float(count) + 0.21
+			var dir := Vector2(cos(ang), sin(ang))
+			draw_line(center + dir * inner_r, center + dir * max_r, line_col, 2.4, false)
+
+
+func _draw_hit_sparks(cam: Camera3D) -> void:
+	for sp in _hit_sparks:
+		var wpos: Vector3 = sp["world_pos"]
+		if cam.is_position_behind(wpos):
+			continue
+		var p2 := cam.unproject_position(wpos)
+		var dist := cam.global_position.distance_to(wpos)
+		var persp := clampf(6.5 / maxf(dist, 1.8), 0.55, 1.55) * float(sp["scale"])
+		var dur := maxf(0.001, float(sp["dur"]))
+		var p := clampf(1.0 - (float(sp["rem"]) / dur), 0.0, 1.0)
+		var burst := (0.52 + 0.70 * sin(minf(p * 2.6, 1.0) * PI * 0.5)) * persp
+		var alpha := clampf(1.0 - maxf(0.0, (p - 0.30) / 0.70), 0.0, 1.0)
+		var col: Color = sp["color"]
+		var tier: int = int(sp["tier"])
+		var dir_3d: Vector3 = sp["dir"]
+		var base_ang: float = float(sp["angle"])
+		if not dir_3d.is_zero_approx() and not cam.is_position_behind(wpos + dir_3d * 0.4):
+			var screen_vec := cam.unproject_position(wpos + dir_3d * 0.4) - p2
+			if screen_vec.length_squared() > 1.0:
+				base_ang = screen_vec.angle()
+
+		# 1. Directional impact streaks oriented along attack direction (Normal: 4, Heavy: 6, Critical: 8)
+		var streak_count := 8 if tier >= 2 else (6 if tier == 1 else 4)
+		var base_len := 122.0 if tier >= 2 else (98.0 if tier == 1 else 68.0)
+		var base_w := 10.5 if tier >= 2 else (8.4 if tier == 1 else 6.0)
+		var streak_outer_col := Color(col.r, col.g, col.b, alpha * 0.92)
+		var streak_core_col := Color(1.0, 1.0, 1.0, alpha * 0.96)
+		for s in streak_count:
+			# Primary streak (s == 0) aligns directly with attack direction
+			var spread_off := 0.0 if s == 0 else ((TAU * float(s)) / float(streak_count) + (0.16 if (s % 2 == 0) else -0.14))
+			var ang := base_ang + spread_off
+			var dir := Vector2(cos(ang), sin(ang))
+			var perp := Vector2(-dir.y, dir.x)
+			var len_mult := 1.35 if s == 0 else (1.12 if (s % 2 == 0) else 0.76)
+			var s_len := (base_len + 88.0 * p) * persp * len_mult
+			var s_start := (7.0 + 28.0 * p) * persp
+			var s_w := base_w * (1.0 - p * 0.65) * persp * (1.15 if s == 0 else 0.95)
+			var mid := p2 + dir * (s_start + s_len * 0.24)
+			var outer_poly := PackedVector2Array([
+				p2 + dir * s_start,
+				mid + perp * s_w,
+				p2 + dir * (s_start + s_len),
+				mid - perp * s_w,
+			])
+			draw_colored_polygon(outer_poly, streak_outer_col)
+			var core_w := s_w * 0.42
+			var core_poly := PackedVector2Array([
+				p2 + dir * s_start,
+				mid + perp * core_w,
+				p2 + dir * (s_start + s_len * 0.82),
+				mid - perp * core_w,
+			])
+			draw_colored_polygon(core_poly, streak_core_col)
+
+		# 2. Tier-scaled spiky starburst + white-hot contact flash
+		var spikes := 12 if tier >= 2 else (10 if tier == 1 else 8)
+		var r_base := (70.0 if tier >= 2 else (56.0 if tier == 1 else 40.0)) * burst
+		var outer_star := PackedVector2Array()
+		var inner_star := PackedVector2Array()
+		outer_star.resize(spikes * 2)
+		inner_star.resize(spikes * 2)
+		for k in spikes * 2:
+			var ka := base_ang + (TAU * float(k)) / float(spikes * 2)
+			var is_tip := (k % 2 == 0)
+			var tip_var := 1.20 if ((k / 2) % 2 == 0) else 0.76
+			var r := r_base * (tip_var if is_tip else 0.26)
+			var v := Vector2(cos(ka), sin(ka))
+			outer_star[k] = p2 + v * r
+			inner_star[k] = p2 + v * (r * 0.62)
+		var star_col := col.lightened(0.28)
+		star_col.a = alpha * 0.90
+		draw_colored_polygon(outer_star, star_col)
+		draw_colored_polygon(inner_star, Color(1.0, 1.0, 1.0, alpha * 0.96))
+		var core_r := (21.0 if tier >= 2 else (16.0 if tier == 1 else 11.5)) * burst * (1.0 - p * 0.55)
+		draw_circle(p2, core_r, Color(1.0, 1.0, 1.0, alpha))
+
+
+func _on_hit_spark_requested(world_pos: Vector3, dir: Vector3, color: Color, spark_scale: float, tier: int) -> void:
+	if _state != OverlayState.PLAYING or get_tree().paused:
+		return
+	if _hit_sparks.size() >= 6:
+		_hit_sparks.pop_front()
+	var t := clampi(tier, 0, 2)
+	var dur := 0.22 if t == 2 else (0.17 if t == 1 else 0.13)
+	_hit_sparks.append({
+		"world_pos": world_pos,
+		"dir": dir,
+		"color": color,
+		"scale": spark_scale,
+		"angle": randf() * TAU,
+		"dur": dur,
+		"rem": dur,
+		"tier": t,
+	})
+	_impact_last_usec = Time.get_ticks_usec()
+	_had_canvas_draw = true
+	queue_redraw()
+
+
+func _on_impact_frame_requested(tint: Color, intensity: float, duration: float, radial_lines: bool, dramatic: bool) -> void:
+	if _state != OverlayState.PLAYING or get_tree().paused:
+		return
+	if _impact_rem > 0.0 and _impact_dramatic and not dramatic:
+		return
+	_impact_tint = tint
+	_impact_alpha = clampf(intensity, 0.0, 0.45)
+	_impact_dur = maxf(0.025, duration)
+	_impact_rem = _impact_dur
+	_impact_radial = radial_lines
+	_impact_dramatic = dramatic
+	_impact_last_usec = Time.get_ticks_usec()
+	_had_canvas_draw = true
+	queue_redraw()
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -286,7 +480,10 @@ func _on_enemy_died(golem: Node) -> void:
 	_remaining_enemies = maxi(0, _remaining_enemies - 1)
 	_refresh_status_hud()
 	if _remaining_enemies == 0 and _total_enemies > 0 and _state == OverlayState.PLAYING:
-		get_tree().create_timer(1.2, false).timeout.connect(func():
+		GameData.trigger_hit_stop(0.075, 0.05)
+		GameData.trigger_slow_mo(0.75, 0.24, 0.35)
+		GameData.trigger_impact_frame(Color(0.95, 0.98, 1.0), 0.32, 0.095, true, true)
+		get_tree().create_timer(1.25, false, false, true).timeout.connect(func():
 			if is_inside_tree() and _state == OverlayState.PLAYING:
 				_open_victory()
 		)
@@ -541,6 +738,9 @@ func _advance_to_next_stage() -> void:
 
 
 func _show_modal(target_state: OverlayState, title_text: String, title_color: Color, summary_text: String, actions: Array[Dictionary]) -> void:
+	GameData.reset_time_scale()
+	_impact_rem = 0.0
+	_hit_sparks.clear()
 	_state = target_state
 	_sync_mobile_hud_layout()
 	get_tree().paused = true
@@ -575,7 +775,7 @@ func _show_modal(target_state: OverlayState, title_text: String, title_color: Co
 
 	modal_root.visible = true
 	modal_root.modulate.a = 0.0
-	var tw := create_tween()
+	var tw := create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_ignore_time_scale(true)
 	tw.tween_property(modal_root, "modulate:a", 1.0, 0.18).set_ease(Tween.EASE_OUT)
 
 	if _first_button:

@@ -3,11 +3,15 @@ extends Node
 ## mode kontrol sentuh (Mobile UI), transisi scene asynchronous (threaded), dan jembatan ke ChemistryData serta VfxPool.
 
 signal touch_controls_changed(active: bool)
+signal impact_frame_requested(tint: Color, intensity: float, duration: float, radial_lines: bool, dramatic: bool)
+signal hit_spark_requested(world_pos: Vector3, dir: Vector3, color: Color, spark_scale: float, tier: int)
+signal screen_shake_requested(trauma: float, fov_kick: float)
 
 enum TouchMode {AUTO = 0, ON = 1, OFF = 2}
 
 const ChemistryDataRef := preload("res://scripts/chemistry_data.gd")
 const VfxPoolRef := preload("res://scripts/vfx_pool.gd")
+const CombatFeedbackRef := preload("res://scripts/combat_feedback.gd")
 
 const SAVE_PATH := "user://campaign_save.cfg"
 const STARTER_ELEMENTS: Array[String] = ChemistryDataRef.STARTER_ELEMENTS
@@ -64,10 +68,122 @@ var _banner_sub: Label = null
 var _menu_bgm: AudioStreamPlayer = null
 var _bgm_tween: Tween = null
 
+# Unified Hit Stop & Slow Motion controller (unscaled wall-clock, idle _process off)
+var _hitstop_rem: float = 0.0
+var _hitstop_scale: float = 1.0
+var _slowmo_rem: float = 0.0
+var _slowmo_ramp: float = 0.0
+var _slowmo_scale: float = 1.0
+var _time_last_usec: int = 0
+
 
 func _ready() -> void:
+	set_process(false)
 	apply_master_volume(master_volume)
 	load_campaign_progress()
+
+
+func _exit_tree() -> void:
+	reset_time_scale()
+
+
+func trigger_hit_stop(duration: float = 0.048, scale: float = 0.01) -> void:
+	if duration <= 0.0 or not is_inside_tree() or get_tree().paused:
+		return
+	var clamped_scale := clampf(scale, 0.005, 1.0)
+	_hitstop_rem = maxf(_hitstop_rem, duration)
+	_hitstop_scale = minf(_hitstop_scale, clamped_scale) if _hitstop_scale < 0.999 else clamped_scale
+	Engine.time_scale = _hitstop_scale
+	_time_last_usec = Time.get_ticks_usec()
+	set_process(true)
+
+
+func trigger_slow_mo(duration: float = 0.55, scale: float = 0.28, ramp_out: float = 0.25) -> void:
+	if duration <= 0.0 or not is_inside_tree() or get_tree().paused:
+		return
+	var clamped_scale := clampf(scale, 0.05, 1.0)
+	_slowmo_rem = maxf(_slowmo_rem, duration)
+	_slowmo_ramp = clampf(ramp_out, 0.0, _slowmo_rem)
+	_slowmo_scale = minf(_slowmo_scale, clamped_scale) if _slowmo_scale < 0.999 else clamped_scale
+	if _hitstop_rem <= 0.0:
+		Engine.time_scale = _slowmo_scale
+	_time_last_usec = Time.get_ticks_usec()
+	set_process(true)
+
+
+func trigger_impact_frame(tint: Color = Color.WHITE, intensity: float = 0.26, duration: float = 0.055, radial_lines: bool = true, dramatic: bool = false) -> void:
+	impact_frame_requested.emit(tint, intensity, duration, radial_lines, dramatic)
+
+
+func trigger_hit_spark(world_pos: Vector3, color: Color = Color(1.0, 0.85, 0.35), spark_scale: float = 1.0, heavy: bool = false, dir: Vector3 = Vector3.UP) -> void:
+	var tier := CombatFeedbackRef.Tier.HEAVY if heavy else CombatFeedbackRef.Tier.NORMAL
+	hit_spark_requested.emit(world_pos, dir, color, spark_scale, tier)
+
+
+func emit_combat_feedback(parent_node: Node, world_pos: Vector3, attack_dir: Vector3, color: Color, tier: int = 0, dramatic_frame: bool = false) -> void:
+	var t := clampi(tier, CombatFeedbackRef.Tier.NORMAL, CombatFeedbackRef.Tier.CRITICAL)
+	var spec: Dictionary = CombatFeedbackRef.get_spec(t)
+	var clean_dir := Vector3.UP if attack_dir.is_zero_approx() else attack_dir.normalized()
+
+	trigger_hit_stop(float(spec["stop_sec"]), float(spec["time_scale"]))
+	if parent_node != null and parent_node.is_inside_tree():
+		var spd := float(spec["particle_speed"])
+		VfxPoolRef.spawn_spark_burst(
+			parent_node, world_pos, color, int(spec["particles"]),
+			0.34 if t == 0 else 0.44, 0.045 if t == 0 else 0.065,
+			spd * 0.45, spd, -4.5, 68.0, 0.96, 3.4 if t == 0 else 4.4, clean_dir
+		)
+	hit_spark_requested.emit(world_pos, clean_dir, color, float(spec["spark_scale"]), t)
+	screen_shake_requested.emit(float(spec["shake"]), float(spec["fov_kick"]))
+	if dramatic_frame:
+		trigger_impact_frame(color, 0.32, 0.085, true, true)
+	elif t == CombatFeedbackRef.Tier.CRITICAL:
+		trigger_impact_frame(color, 0.22, 0.060, true, false)
+	elif t == CombatFeedbackRef.Tier.HEAVY:
+		trigger_impact_frame(color, 0.14, 0.045, false, false)
+
+
+func reset_time_scale() -> void:
+	_hitstop_rem = 0.0
+	_hitstop_scale = 1.0
+	_slowmo_rem = 0.0
+	_slowmo_ramp = 0.0
+	_slowmo_scale = 1.0
+	Engine.time_scale = 1.0
+	set_process(false)
+
+
+func _process(_delta: float) -> void:
+	if not is_inside_tree() or get_tree().paused:
+		reset_time_scale()
+		return
+	var now_usec := Time.get_ticks_usec()
+	var real_dt := clampf(float(now_usec - _time_last_usec) * 0.000001, 0.0, 0.1)
+	_time_last_usec = now_usec
+
+	if _hitstop_rem > 0.0:
+		_hitstop_rem -= real_dt
+		if _hitstop_rem > 0.0:
+			Engine.time_scale = _hitstop_scale
+			return
+		_hitstop_rem = 0.0
+		_hitstop_scale = 1.0
+
+	if _slowmo_rem > 0.0:
+		_slowmo_rem -= real_dt
+		if _slowmo_rem > 0.0:
+			if _slowmo_ramp > 0.001 and _slowmo_rem < _slowmo_ramp:
+				var t := 1.0 - (_slowmo_rem / _slowmo_ramp)
+				Engine.time_scale = lerpf(_slowmo_scale, 1.0, t * t)
+			else:
+				Engine.time_scale = _slowmo_scale
+			return
+		_slowmo_rem = 0.0
+		_slowmo_ramp = 0.0
+		_slowmo_scale = 1.0
+
+	Engine.time_scale = 1.0
+	set_process(false)
 
 
 func apply_master_volume(val: float) -> void:
@@ -155,6 +271,21 @@ func switch_slot(slot_idx: int) -> bool:
 	active_slot = slot_idx
 	selected_weapon_id = loadout_weapons[active_slot]
 	return true
+
+
+## Mengganti senjata pada slot aktif ke senjata berikutnya di daftar WEAPONS untuk pengujian cepat.
+func cycle_next_weapon() -> Dictionary:
+	if WEAPONS.is_empty():
+		return {}
+	var current_id := str(get_weapon_data().get("id", ""))
+	var idx := -1
+	for i in WEAPONS.size():
+		if str(WEAPONS[i].get("id", "")) == current_id:
+			idx = i
+			break
+	var next_weapon: Dictionary = WEAPONS[(idx + 1) % WEAPONS.size()]
+	selected_weapon_id = str(next_weapon["id"])
+	return next_weapon
 
 
 func evaluate_hit(weapon_data: Dictionary, golem_element: int, current_status: String) -> Dictionary:
@@ -427,6 +558,7 @@ func reload_scene_with_transition(duration: float = 0.38, style: String = "fade"
 
 
 func _run_transition_sequence(swap_cb: Callable, threaded_scene_path: String, style: String, duration: float, banner_title: String, banner_subtitle: String) -> void:
+	reset_time_scale()
 	_is_transitioning = true
 	_ensure_transition_overlay()
 

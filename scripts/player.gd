@@ -40,7 +40,7 @@ const SURFACE_CHECK_INTERVAL: float = 0.18
 			spring_arm.position = shoulder_offset
 
 @export_group("Combat")
-@export var max_health: float = 100.0
+@export var max_health: float = 10000.0
 @export var base_attack_power: float = 45.0
 @export var attack_reach: float = 2.0
 
@@ -125,6 +125,10 @@ var is_attacking: bool = false
 var attack_timer: float = 0.0
 var combo_reset_timer: float = 0.0
 var attack_cooldown_timer: float = 0.2
+var _atk_elapsed: float = 0.0
+var _atk_hit_delay: float = 0.16
+var _atk_base_speed: float = 1.0
+var _atk_phase_active: bool = false
 var _pending_hit_timer: float = 0.0
 var _pending_hit_data: Dictionary = {}
 var _pending_ranged_timer: float = 0.0
@@ -142,13 +146,18 @@ var is_aiming: bool = false
 var _base_zoom: float = 4.5
 var _base_fov: float = 75.0
 
-# Camera shake
+# Camera shake & FOV punch (unscaled wall-clock, smooth damped recovery, idle _process off)
 var shake_intensity: float = 0.0
+var _shake_phase: float = 0.0
+var _shake_axes: Vector2 = Vector2(1.0, 0.75)
+var _fov_punch: float = 0.0
+var _shake_last_usec: int = 0
 var is_dead: bool = false
 
 # Hit Reaction System
 var is_hit: bool = false
 var hit_timer: float = 0.0
+var _hit_stun_timer: float = 0.0
 
 # Parry System
 var is_parrying: bool = false
@@ -162,7 +171,6 @@ var dodge_timer: float = 0.0
 var dodge_cooldown_timer: float = 0.0
 var _dodge_dir: Vector3 = Vector3.ZERO
 var locked_target: Node3D = null
-var _hit_stop_active: bool = false
 var _was_on_floor: bool = true
 var _air_time: float = 0.0
 var _min_air_vy: float = 0.0
@@ -203,12 +211,15 @@ var heartbeat_player: AudioStreamPlayer = null
 
 
 func _ready() -> void:
+	set_process(false)
 	add_to_group("player")
 	spawn_position = global_position
 	current_health = max_health
 	health_changed.emit(current_health, max_health)
 	if not GameData.touch_controls_changed.is_connected(_on_touch_controls_changed):
 		GameData.touch_controls_changed.connect(_on_touch_controls_changed)
+	if not GameData.screen_shake_requested.is_connected(add_screen_shake):
+		GameData.screen_shake_requested.connect(add_screen_shake)
 	capture_mouse()
 
 	_aim_ray_query = PhysicsRayQueryParameters3D.new()
@@ -474,6 +485,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		_try_swap_weapon(0)
 	elif event.is_action_pressed("slot_2"):
 		_try_swap_weapon(1)
+	elif event.is_action_pressed("cycle_test_weapon"):
+		_cycle_test_weapon()
 
 
 func apply_look_delta(relative: Vector2) -> void:
@@ -519,6 +532,19 @@ func _try_swap_weapon(target_slot: int = -1) -> void:
 	_equip_current_weapon_clean()
 
 
+func _cycle_test_weapon() -> void:
+	if is_dead or get_tree().paused:
+		return
+	var next_weapon := GameData.cycle_next_weapon()
+	if next_weapon.is_empty():
+		return
+	_equip_current_weapon_clean()
+	if is_inside_tree() and get_parent() != null:
+		var label_text := "%s (%s)" % [next_weapon.get("name", ""), next_weapon.get("formula", "")]
+		GameData.spawn_floating_text(get_parent(), global_position + Vector3(0.0, 2.2, 0.0), label_text, next_weapon.get("color", Color.WHITE), 1.0)
+		_play_sfx_3d(SFX_LOCK_ON, global_position, 1.15, -4.0)
+
+
 func _stop_bow_draw() -> void:
 	if bow_draw_player and is_instance_valid(bow_draw_player):
 		bow_draw_player.stop()
@@ -529,21 +555,88 @@ func _equip_current_weapon_clean() -> void:
 	_stop_bow_draw()
 	combo_index = 1
 	is_attacking = false
+	_atk_phase_active = false
+	is_parrying = false
+	parry_timer = 0.0
+	attack_timer = 0.0
+	attack_cooldown_timer = 0.0
 	is_reloading = false
 	_reload_timer = 0.0
 	_auto_reload_queued = false
 	_auto_reload_timer = 0.0
 	is_aiming = false
 	mobile_aim_toggled = false
+	if anim_player:
+		anim_player.speed_scale = 1.0
 	_cancel_pending_hit()
 	_setup_sword_weapon()
 
 
 func _cancel_pending_hit() -> void:
+	_atk_phase_active = false
 	_pending_hit_timer = 0.0
 	_pending_hit_data.clear()
 	_pending_ranged_timer = 0.0
 	_pending_ranged_data.clear()
+
+
+func add_screen_shake(amount: float, fov_kick: float = 0.0) -> void:
+	if amount > 0.0:
+		shake_intensity = maxf(shake_intensity, minf(amount, 0.35))
+		var ang := randf() * TAU
+		_shake_axes = Vector2(cos(ang), sin(ang))
+	if fov_kick > 0.0:
+		_fov_punch = maxf(_fov_punch, minf(fov_kick, 8.0))
+	if shake_intensity > 0.0005 or _fov_punch > 0.01:
+		_shake_last_usec = Time.get_ticks_usec()
+		set_process(true)
+
+
+func _reset_camera_shake_offsets() -> void:
+	if camera:
+		camera.h_offset = 0.0
+		camera.v_offset = 0.0
+		camera.rotation.z = 0.0
+
+
+func _process(_delta: float) -> void:
+	if get_tree().paused:
+		return
+	var now_usec := Time.get_ticks_usec()
+	var real_dt := clampf(float(now_usec - _shake_last_usec) * 0.000001, 0.0, 0.1)
+	_shake_last_usec = now_usec
+
+	var active := false
+	if shake_intensity > 0.0005:
+		shake_intensity = move_toward(shake_intensity, 0.0, real_dt * (0.55 + shake_intensity * 2.4))
+		if shake_intensity <= 0.0005:
+			shake_intensity = 0.0
+			_shake_phase = 0.0
+			_reset_camera_shake_offsets()
+		else:
+			active = true
+			_shake_phase += real_dt * 58.0
+			if camera:
+				var mag := shake_intensity * (0.38 + shake_intensity * 2.35)
+				var target_h := sin(_shake_phase) * _shake_axes.x * mag + cos(_shake_phase * 1.7) * 0.35 * mag
+				var target_v := cos(_shake_phase * 1.3) * _shake_axes.y * mag
+				var target_roll := sin(_shake_phase * 0.9) * mag * 0.14
+				var blend := minf(1.0, real_dt * 34.0)
+				camera.h_offset = lerpf(camera.h_offset, target_h, blend)
+				camera.v_offset = lerpf(camera.v_offset, target_v, blend)
+				camera.rotation.z = lerpf(camera.rotation.z, target_roll, blend)
+	elif camera and (not is_zero_approx(camera.h_offset) or not is_zero_approx(camera.v_offset) or not is_zero_approx(camera.rotation.z)):
+		_reset_camera_shake_offsets()
+
+	if _fov_punch > 0.01:
+		_fov_punch = lerpf(_fov_punch, 0.0, minf(1.0, 14.0 * real_dt))
+		if _fov_punch <= 0.01:
+			_fov_punch = 0.0
+		else:
+			active = true
+
+	if not active:
+		set_process(false)
 
 
 func _physics_process(delta: float) -> void:
@@ -554,9 +647,9 @@ func _physics_process(delta: float) -> void:
 	if crosshair and "is_aiming" in crosshair:
 		crosshair.is_aiming = is_aiming
 	if camera:
-		var target_fov: float = bow_ads_fov if is_aiming else _base_fov
+		var target_fov: float = (bow_ads_fov if is_aiming else _base_fov) - _fov_punch
 		if not is_equal_approx(camera.fov, target_fov):
-			camera.fov = lerpf(camera.fov, target_fov, 12.0 * delta)
+			camera.fov = lerpf(camera.fov, target_fov, minf(1.0, 14.0 * delta))
 	if spring_arm:
 		var target_zoom: float = minf(_base_zoom, bow_ads_zoom) if is_aiming else _base_zoom
 		if not is_equal_approx(spring_arm.spring_length, target_zoom):
@@ -638,8 +731,19 @@ func _physics_process(delta: float) -> void:
 
 	if is_attacking:
 		attack_timer -= delta
+		if _atk_phase_active and anim_player:
+			_atk_elapsed += delta
+			if _atk_elapsed < _atk_hit_delay * 0.65:
+				anim_player.speed_scale = _atk_base_speed * 0.72
+			elif _atk_elapsed < _atk_hit_delay + 0.10:
+				anim_player.speed_scale = _atk_base_speed * 1.40
+			else:
+				anim_player.speed_scale = _atk_base_speed
 		if attack_timer <= 0.0:
 			is_attacking = false
+			_atk_phase_active = false
+			if anim_player:
+				anim_player.speed_scale = 1.0
 			if is_reloading and _reload_timer <= 0.0:
 				is_reloading = false
 				gun_reload_state_changed.emit(false, 0.0)
@@ -654,16 +758,8 @@ func _physics_process(delta: float) -> void:
 		if hit_timer <= 0.0:
 			is_hit = false
 
-	if shake_intensity > 0.0005:
-		shake_intensity = lerpf(shake_intensity, 0.0, 10.0 * delta)
-		if shake_intensity <= 0.0005:
-			shake_intensity = 0.0
-			if camera:
-				camera.h_offset = 0.0
-				camera.v_offset = 0.0
-		elif camera:
-			camera.h_offset = randf_range(-shake_intensity, shake_intensity)
-			camera.v_offset = randf_range(-shake_intensity, shake_intensity)
+	if _hit_stun_timer > 0.0:
+		_hit_stun_timer = maxf(0.0, _hit_stun_timer - delta)
 
 	if not is_on_floor():
 		velocity.y -= gravity * delta
@@ -677,7 +773,7 @@ func _physics_process(delta: float) -> void:
 
 	var jump_pressed: bool = Input.is_action_just_pressed("jump") or _mobile_jump_queued
 	_mobile_jump_queued = false
-	if jump_pressed and is_on_floor() and not is_attacking and not is_parrying and not is_dodging:
+	if jump_pressed and is_on_floor() and not is_attacking and not is_parrying and not is_dodging and _hit_stun_timer <= 0.0:
 		velocity.y = jump_velocity
 		_jumped_this_air = true
 		_air_time = 0.0
@@ -699,7 +795,7 @@ func _physics_process(delta: float) -> void:
 		velocity.x = lerpf(velocity.x, _dodge_dir.x * dodge_speed * 0.72, 6.0 * delta)
 		velocity.z = lerpf(velocity.z, _dodge_dir.z * dodge_speed * 0.72, 6.0 * delta)
 	elif move_direction != Vector3.ZERO:
-		if not is_attacking and not is_parrying:
+		if not is_attacking and not is_parrying and _hit_stun_timer <= 0.0:
 			velocity.x = lerpf(velocity.x, move_direction.x * current_speed, acceleration * delta)
 			velocity.z = lerpf(velocity.z, move_direction.z * current_speed, acceleration * delta)
 			if visuals and not is_aiming:
@@ -870,15 +966,19 @@ func perform_sword_attack() -> void:
 	is_attacking = true
 	attack_timer = duration
 	combo_reset_timer = 0.85
+	_atk_elapsed = 0.0
+	_atk_hit_delay = hit_delay
+	_atk_base_speed = anim_speed
+	_atk_phase_active = true
 
 	if visuals:
 		visuals.rotation.y = 0.0
 
 	if anim_player and anim_player.has_animation(current_anim):
-		anim_player.play(current_anim, 0.08, anim_speed)
+		anim_player.play(current_anim, 0.08, anim_speed * 0.72)
 
 	if sword and sword.has_method("play_attack_effect"):
-		sword.play_attack_effect(current_combo)
+		sword.play_attack_effect(current_combo, hit_delay * 0.60)
 
 	var forward_dir := -global_transform.basis.z
 	velocity += forward_dir * lunge_force
@@ -977,8 +1077,6 @@ func _fire_arrow(dmg: float, weapon_data: Dictionary) -> void:
 
 	if arrow.has_method("setup"):
 		arrow.setup(spawn_pos, shoot_dir, dmg, 7.0, arrow_col, sfx_hit, weapon_data)
-
-	shake_intensity = 0.05
 
 
 func perform_gun_attack(is_charged: bool = false) -> void:
@@ -1086,8 +1184,8 @@ func _fire_acid_projectile(dmg: float, is_charged: bool, weapon_data: Dictionary
 		proj.setup(spawn_pos, shoot_dir, dmg, knockback, proj_col, sfx_hit, weapon_data)
 	if is_charged:
 		proj.scale = Vector3(1.6, 1.6, 1.6)
-
-	shake_intensity = 0.14 if is_charged else 0.06
+		if "is_heavy_hit" in proj:
+			proj.is_heavy_hit = true
 	if gun_ammo <= 0 and not is_reloading:
 		_auto_reload_queued = true
 		_auto_reload_timer = 0.32
@@ -1194,42 +1292,46 @@ func perform_parry() -> void:
 		anim_player.play("MC_PARRY", 0.08)
 
 
-func _parry_counter() -> void:
+func _parry_counter() -> int:
 	if not is_inside_tree() or not get_tree():
-		return
+		return 0
 	var weapon_data: Dictionary = GameData.get_weapon_data()
-	var spark_col: Color = weapon_data.get("trail_color", Color(0.2, 0.85, 1.0))
+	var countered := 0
 	for enemy in get_tree().get_nodes_in_group("enemies"):
 		if not is_instance_valid(enemy):
 			continue
 		if global_position.distance_to(enemy.global_position) <= attack_reach * 1.5:
 			var push_vec: Vector3 = enemy.global_position - global_position
 			push_vec.y = 0.0
-			var push: Vector3 = push_vec.normalized() if push_vec.length_squared() > 0.0001 else -global_transform.basis.z
-			push.y = 0.3
+			var horiz: Vector3 = push_vec.normalized() if push_vec.length_squared() > 0.0001 else -global_transform.basis.z
+			var push := Vector3(horiz.x, 0.3, horiz.z).normalized()
 			if "velocity" in enemy:
-				enemy.velocity += push.normalized() * 10.0
-			if enemy.has_method("_set_state"):
-				enemy._set_state(enemy.State.HIT)
+				enemy.velocity += push * 10.0
 			if enemy.has_method("take_damage"):
-				enemy.take_damage(base_attack_power * 0.5, weapon_data)
-			_spawn_hit_spark(enemy.global_position + Vector3(0, 1.2, 0), spark_col)
+				var contact_pos: Vector3 = enemy.global_position + Vector3(0, 1.2, 0) - horiz * 0.55
+				enemy.take_damage(base_attack_power * 0.5, weapon_data, true, 0.80, true, 2, contact_pos, push)
+				countered += 1
+	return countered
 
 
-func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool = false, kb_power: float = 6.0, hit_shake: float = 0.08) -> void:
+func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool = false, kb_power: float = 6.0, _hit_shake: float = 0.08) -> void:
 	if not is_inside_tree() or not get_tree():
 		return
 
 	var enemies := get_tree().get_nodes_in_group("enemies")
 	var hit_count := 0
+	var seen_ids: Dictionary = {}
 	var player_forward := -global_transform.basis.z
 	var weapon_data: Dictionary = GameData.get_weapon_data()
-	var spark_col: Color = weapon_data.get("trail_color", Color(0.2, 0.85, 1.0))
 	var last_hit_pos := Vector3.ZERO
 	var reach_sq := reach * reach
+	var base_tier := 2 if combo_step >= 4 else (1 if combo_step == 3 else 0)
 
 	for enemy in enemies:
 		if not is_instance_valid(enemy) or not enemy.has_method("take_damage"):
+			continue
+		var eid := enemy.get_instance_id()
+		if seen_ids.has(eid):
 			continue
 
 		var to_enemy: Vector3 = enemy.global_position - global_position
@@ -1246,23 +1348,18 @@ func _detect_sword_hits(dmg: float, reach: float, combo_step: int, is_360: bool 
 				can_hit = true
 
 			if can_hit:
-				enemy.take_damage(dmg, weapon_data)
+				seen_ids[eid] = true
+				var contact_pos: Vector3 = enemy.global_position + Vector3(0, 1.2, 0) - horiz_dir * 0.55
+				var push_dir := Vector3(horiz_dir.x, 0.25, horiz_dir.z).normalized()
+				last_hit_pos = contact_pos
+				enemy.take_damage(dmg, weapon_data, true, -1.0, combo_step >= 3, base_tier, contact_pos, push_dir)
 				hit_count += 1
-				last_hit_pos = enemy.global_position + Vector3(0, 1.2, 0)
-
-				var push_dir := horiz_dir
-				push_dir.y = 0.25
 				if "velocity" in enemy:
-					enemy.velocity += push_dir.normalized() * kb_power
-
-				_spawn_hit_spark(last_hit_pos, spark_col)
+					enemy.velocity += push_dir * kb_power
 
 	if hit_count > 0:
-		shake_intensity = hit_shake
 		if sword and sword.has_method("play_hit_effect"):
 			sword.play_hit_effect(last_hit_pos)
-		if combo_step >= 3:
-			trigger_hit_stop(0.045, 0.18)
 		if DEBUG_COMBAT:
 			print("[Player] Combo %d hit %d enemies (%d dmg)" % [combo_step, hit_count, int(dmg)])
 
@@ -1305,7 +1402,7 @@ func apply_hazard_damage(amount: float) -> void:
 	if is_dead:
 		return
 	current_health = maxf(0.0, current_health - amount)
-	shake_intensity = 0.08
+	add_screen_shake(0.09, 1.0)
 	damaged.emit(amount)
 	health_changed.emit(current_health, max_health)
 	_update_heartbeat_audio()
@@ -1336,24 +1433,28 @@ func _trigger_death() -> void:
 		died.emit()
 
 
-func take_damage(amount: float) -> void:
+func take_damage(amount: float, can_parry: bool = true) -> void:
 	if is_dead or is_dodging:
 		if is_dodging:
 			_spawn_hit_spark(global_position + Vector3(0, 0.8, 0), Color(0.85, 0.95, 1.0))
 		return
 
-	if is_parrying:
+	if is_parrying and can_parry:
 		is_parrying = false
-		shake_intensity = 0.16
-		_play_sfx_3d(SFX_PARRY, global_position + Vector3(0, 1.2, 0), 1.45)
-		trigger_hit_stop(0.055, 0.14)
+		var parry_pos := global_position + Vector3(0, 1.2, 0) - global_transform.basis.z * 0.5
+		_play_sfx_3d(SFX_PARRY, parry_pos, 1.45)
+		var countered := _parry_counter()
+		if countered == 0:
+			GameData.emit_combat_feedback(get_parent(), parry_pos, -global_transform.basis.z, Color(0.45, 0.98, 0.90), 2, true)
+		else:
+			GameData.trigger_impact_frame(Color(0.45, 0.98, 0.90), 0.34, 0.08, true, true)
+		GameData.trigger_slow_mo(0.22, 0.42, 0.16)
 		parry_succeeded.emit()
-		_spawn_hit_spark(global_position + Vector3(0, 1.2, 0), Color(0.4, 0.95, 0.85))
-		_parry_counter()
 		return
+	is_parrying = false
 
 	current_health = maxf(0.0, current_health - amount)
-	shake_intensity = 0.12
+	add_screen_shake(0.14, 2.2)
 	_play_sfx_3d(SFX_PARRY, global_position + Vector3(0, 1.2, 0), 0.65)
 	damaged.emit(amount)
 	health_changed.emit(current_health, max_health)
@@ -1381,7 +1482,9 @@ func _play_hit_reaction(amount: float) -> void:
 		is_hit = true
 		hit_timer = dur
 		if amount >= 20.0:
+			_hit_stun_timer = 0.28 if amount >= 35.0 else 0.20
 			is_attacking = false
+			_atk_phase_active = false
 			mobile_aim_toggled = false
 			_stop_bow_draw()
 			_cancel_pending_hit()
@@ -1389,17 +1492,18 @@ func _play_hit_reaction(amount: float) -> void:
 				is_reloading = false
 				_reload_timer = 0.0
 				gun_reload_state_changed.emit(false, 0.0)
+		anim_player.speed_scale = 1.0
 		anim_player.play(hit_anim, 0.06)
 
 
 func _on_death_anim_finished(_anim_name: String) -> void:
-	Engine.time_scale = 1.0
-	_hit_stop_active = false
+	GameData.reset_time_scale()
 	died.emit()
 
 
 func _exit_tree() -> void:
-	Engine.time_scale = 1.0
+	_reset_camera_shake_offsets()
+	GameData.reset_time_scale()
 
 
 func perform_dodge() -> void:
@@ -1473,15 +1577,8 @@ func _toggle_lock_on() -> void:
 		_play_sfx_3d(SFX_LOCK_ON, global_position, 1.35)
 
 
-func trigger_hit_stop(duration: float = 0.045, time_scale: float = 0.18) -> void:
-	if _hit_stop_active or not is_inside_tree() or not get_tree():
-		return
-	_hit_stop_active = true
-	Engine.time_scale = time_scale
-	get_tree().create_timer(duration, true, false, true).timeout.connect(func():
-		Engine.time_scale = 1.0
-		_hit_stop_active = false
-	)
+func trigger_hit_stop(duration: float = 0.048, time_scale: float = 0.01) -> void:
+	GameData.trigger_hit_stop(duration, time_scale)
 
 
 func get_hud_state() -> Dictionary:

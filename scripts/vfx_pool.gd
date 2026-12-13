@@ -81,7 +81,7 @@ static func get_spark_sphere_mesh(col: Color, radius: float, emission_energy: fl
 	return sphere
 
 
-static func spawn_spark_burst(parent_node: Node, pos: Vector3, col: Color, amount: int = 14, lifetime: float = 0.35, radius: float = 0.04, speed_min: float = 2.0, speed_max: float = 5.0, gravity_y: float = -4.0, spread: float = 180.0, explosiveness: float = 0.95, emission_energy: float = 3.0) -> CPUParticles3D:
+static func spawn_spark_burst(parent_node: Node, pos: Vector3, col: Color, amount: int = 14, lifetime: float = 0.35, radius: float = 0.04, speed_min: float = 2.0, speed_max: float = 5.0, gravity_y: float = -4.0, spread: float = 180.0, explosiveness: float = 0.95, emission_energy: float = 3.0, dir: Vector3 = Vector3(1, 0, 0)) -> CPUParticles3D:
 	var pool := _get_pool(parent_node)
 	if pool == null:
 		return null
@@ -91,7 +91,7 @@ static func spawn_spark_burst(parent_node: Node, pos: Vector3, col: Color, amoun
 
 	spark.emitting = false
 	spark.emission_shape = CPUParticles3D.EMISSION_SHAPE_POINT
-	spark.direction = Vector3(1, 0, 0)
+	spark.direction = Vector3(1, 0, 0) if dir.is_zero_approx() else dir.normalized()
 	spark.global_position = pos
 	spark.one_shot = true
 	spark.explosiveness = explosiveness

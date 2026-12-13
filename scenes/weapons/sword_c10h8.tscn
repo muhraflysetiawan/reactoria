@@ -10,4 +10,4 @@ trail_color = Color(1, 0.25, 0.2, 1)
 particle_color = Color(1, 0.4, 0.15, 1)
 
 [node name="Model" parent="." unique_id=740509360 instance=ExtResource("2_model")]
-transform = Transform3D(0.8, 0, 0, 0, 0.8, 0, 0, 0, 0.8, -0.745, 0, 0)
+transform = Transform3D(0.304521, 0, 0.674438, -0.674438, 0, 0.304521, 0, -0.74, 0, -0.225328, 0.538265, -0.013271)

@@ -2,17 +2,31 @@ extends Control
 class_name MobileControls
 ## Overlay kontrol layar sentuh multi-touch simultan untuk Arena 3D Reactoria.
 ## Mendukung Virtual Joystick analog (auto-sprint di zona luar), drag kamera bebas,
-## serta busur tombol aksi kontekstual tanpa tekstur eksternal dan tanpa redraw idle per-frame.
+## serta busur tombol aksi kontekstual dengan ikon siluet SVG dan tanpa redraw idle per-frame.
 
 const FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
 
 const COL_OBSIDIAN := Color(0.078, 0.078, 0.11, 0.80)
 const COL_OBSIDIAN_ACTIVE := Color(0.14, 0.25, 0.23, 0.92)
+const COL_BTN_LIGHT := Color(0.92, 0.89, 0.82, 0.88)
+const COL_BTN_LIGHT_ACTIVE := Color(0.45, 0.80, 0.72, 0.94)
+const COL_ICON_BLACK := Color(0.05, 0.05, 0.07, 1.0)
 const COL_BRONZE := Color(0.55, 0.50, 0.40, 0.92)
 const COL_TEAL := Color(0.40, 0.72, 0.65, 1.0)
 const COL_TEXT := Color(0.95, 0.92, 0.85, 1.0)
 const COL_MUTED := Color(0.71, 0.68, 0.64, 0.80)
 const COL_WARN := Color(1.0, 0.48, 0.34, 1.0)
+
+const ICON_TEXTURES: Dictionary = {
+	"attack_melee": preload("res://assets/ui/mobile/icon_attack_melee.svg"),
+	"attack_ranged": preload("res://assets/ui/mobile/icon_attack_ranged.svg"),
+	"dodge": preload("res://assets/ui/mobile/icon_dodge.svg"),
+	"parry": preload("res://assets/ui/mobile/icon_parry.svg"),
+	"aim": preload("res://assets/ui/mobile/icon_aim.svg"),
+	"charge": preload("res://assets/ui/mobile/icon_charge.svg"),
+	"jump": preload("res://assets/ui/mobile/icon_jump.svg"),
+	"lock_on": preload("res://assets/ui/mobile/icon_lock_on.svg"),
+}
 
 const JOY_BASE_RADIUS: float = 68.0
 const JOY_KNOB_RADIUS: float = 27.0
@@ -128,6 +142,8 @@ func _recompute_layout() -> void:
 	var is_gun := _player.is_gun_equipped if _player else false
 	var atk_lbl := "TEMBAK" if (is_bow or is_gun) else "SERANG"
 	var sec_lbl := "BIDIK" if is_bow else ("CHARGE" if is_gun else "PARRY")
+	var atk_icon := "attack_ranged" if (is_bow or is_gun) else "attack_melee"
+	var sec_icon := "aim" if is_bow else ("charge" if is_gun else "parry")
 
 	var dodge_pos := atk_pos + Vector2(cos(deg_to_rad(183.0)), -sin(deg_to_rad(183.0))) * arc_r
 	dodge_pos.y = minf(dodge_pos.y, vp.y - 46.0 - s_bottom)
@@ -137,12 +153,12 @@ func _recompute_layout() -> void:
 	var reload_pos := atk_pos + Vector2(-84.0, -172.0)
 
 	_circle_buttons = {
-		"attack": {"pos": atk_pos, "r": 44.0, "label": atk_lbl, "visible": true},
-		"dodge": {"pos": dodge_pos, "r": 31.0, "label": "HINDAR", "visible": true},
-		"secondary": {"pos": sec_pos, "r": 32.0, "label": sec_lbl, "visible": true},
-		"jump": {"pos": jump_pos, "r": 30.0, "label": "LOMPAT", "visible": true},
-		"lock_on": {"pos": lock_pos, "r": 27.0, "label": "KUNCI", "visible": true},
-		"reload": {"pos": reload_pos, "r": 28.0, "label": "ISI", "visible": is_gun},
+		"attack": {"pos": atk_pos, "r": 60.0, "label": atk_lbl, "icon": atk_icon, "visible": true},
+		"dodge": {"pos": dodge_pos, "r": 35.0, "label": "HINDAR", "icon": "dodge", "visible": true},
+		"secondary": {"pos": sec_pos, "r": 35.0, "label": sec_lbl, "icon": sec_icon, "visible": true},
+		"jump": {"pos": jump_pos, "r": 35.0, "label": "LOMPAT", "icon": "jump", "visible": true},
+		"lock_on": {"pos": lock_pos, "r": 35.0, "label": "KUNCI", "icon": "lock_on", "visible": true},
+		"reload": {"pos": reload_pos, "r": 35.0, "label": "ISI", "icon": "", "visible": is_gun},
 	}
 
 	var slot1_id := GameData.get_slot_weapon_id(1)
@@ -400,6 +416,8 @@ func _draw_action_buttons() -> void:
 		var pos: Vector2 = b["pos"]
 		var r: float = float(b["r"])
 		var lbl: String = b["label"]
+		var icon_id: String = str(b.get("icon", ""))
+		var icon_tex: Texture2D = ICON_TEXTURES.get(icon_id, null)
 		var pressed := _is_button_pressed(btn_id)
 
 		var toggled_on := false
@@ -423,20 +441,26 @@ func _draw_action_buttons() -> void:
 			elif btn_id == "reload":
 				warn_state = (_player.gun_ammo <= 2 and not _player.is_reloading)
 
-		var bg_col := COL_OBSIDIAN_ACTIVE if (pressed or toggled_on) else COL_OBSIDIAN
-		var border_col := COL_TEAL if (pressed or toggled_on) else (COL_WARN if warn_state else COL_BRONZE)
+		var is_active := pressed or toggled_on
+		var bg_col := (COL_BTN_LIGHT_ACTIVE if is_active else COL_BTN_LIGHT) if icon_tex != null else (COL_OBSIDIAN_ACTIVE if is_active else COL_OBSIDIAN)
+		var border_col := COL_TEAL if is_active else (COL_WARN if warn_state else COL_BRONZE)
 		if btn_id == "attack" and not pressed:
 			border_col = weapon_accent.lightened(0.12)
 
 		draw_circle(pos, r, bg_col)
 		draw_arc(pos, r, 0.0, TAU, 36, border_col, 2.8 if btn_id == "attack" else 2.2, true)
 		if btn_id == "attack":
-			draw_arc(pos, r - 5.0, 0.0, TAU, 32, Color(weapon_accent.r, weapon_accent.g, weapon_accent.b, 0.38), 1.4, true)
+			draw_arc(pos, r - 5.0, 0.0, TAU, 32, Color(weapon_accent.r, weapon_accent.g, weapon_accent.b, 0.45), 1.4, true)
 
+		var icon_rect := Rect2(pos - Vector2.ONE * (r * 0.59), Vector2.ONE * (r * 1.18))
 		if cd_ratio > 0.01:
-			draw_circle(pos, r - 2.0, Color(0.03, 0.03, 0.05, 0.58))
+			if icon_tex != null:
+				draw_texture_rect(icon_tex, icon_rect, false, Color(COL_ICON_BLACK.r, COL_ICON_BLACK.g, COL_ICON_BLACK.b, 0.22))
+			draw_circle(pos, r - 2.0, Color(0.03, 0.03, 0.05, 0.72))
 			draw_arc(pos, r - 2.5, -PI * 0.5, -PI * 0.5 + TAU * cd_ratio, 28, COL_TEAL, 3.2, true)
 			_draw_centered_text(pos + Vector2(0, 4.0), "%.1f" % cd_sec, 13, COL_TEXT)
+		elif icon_tex != null:
+			draw_texture_rect(icon_tex, icon_rect, false, COL_ICON_BLACK)
 		else:
 			var f_size := 14 if btn_id == "attack" else 11
 			var t_col := COL_TEAL if toggled_on else (COL_WARN if warn_state else COL_TEXT)
