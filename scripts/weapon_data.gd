@@ -8,13 +8,29 @@ signal impact_frame_requested(tint: Color, intensity: float, duration: float, ra
 signal hit_spark_requested(world_pos: Vector3, dir: Vector3, color: Color, spark_scale: float, tier: int)
 signal screen_shake_requested(trauma: float, fov_kick: float)
 signal achievement_unlocked(achievement: Dictionary)
+signal profile_changed(profile: Dictionary)
 
 enum TouchMode {AUTO = 0, ON = 1, OFF = 2}
 
 const ChemistryDataRef := preload("res://scripts/chemistry_data.gd")
 const AchievementDataRef := preload("res://scripts/achievement_data.gd")
+const ElementDataRef := preload("res://scripts/element_data.gd")
 const VfxPoolRef := preload("res://scripts/vfx_pool.gd")
 const CombatFeedbackRef := preload("res://scripts/combat_feedback.gd")
+
+const PLAYER_NAME_MIN_LEN: int = 2
+const PLAYER_NAME_MAX_LEN: int = 20
+const DEFAULT_EMBLEM_ID: String = "flask"
+const DEFAULT_PROFILE_TITLE: String = "Alkemis Pemula"
+const PROFILE_TITLES: Array[String] = [
+	"Alkemis Pemula",
+	"Penempa Unsur",
+	"Peracik Reaksi",
+	"Penjelajah Arena",
+	"Pemburu Golem",
+	"Cendekia Kimia",
+]
+const PROFILE_EMBLEM_ORDER: Array[String] = ["flask", "H", "O", "Mg", "C", "K", "Cl", "Na", "F"]
 
 const SAVE_PATH := "user://campaign_save.cfg"
 const STARTER_ELEMENTS: Array[String] = ChemistryDataRef.STARTER_ELEMENTS
@@ -66,6 +82,8 @@ var unlocked_elements: Array[String] = ["H", "O", "Mg", "C"]
 var unlocked_achievements: Dictionary = {}
 var achievement_stats: Dictionary = {}
 var achievement_sets: Dictionary = {}
+# ponytail: disimpan lokal di ConfigFile; sinkronkan Dictionary player_profile ke database/API saat backend siap
+var player_profile: Dictionary = {}
 var persistence_enabled: bool = true
 var save_path: String = SAVE_PATH
 
@@ -480,6 +498,113 @@ func _reset_achievements_memory() -> void:
 	_ach_stats_dirty = false
 
 
+func _reset_profile_memory() -> void:
+	player_profile.clear()
+
+
+static func _generate_profile_id() -> String:
+	var crypto := Crypto.new()
+	var bytes := crypto.generate_random_bytes(8)
+	if bytes.size() == 8:
+		return bytes.hex_encode()
+	return "%x%06x" % [int(Time.get_unix_time_from_system()), randi() & 0xFFFFFF]
+
+
+static func sanitize_player_name(raw: String) -> String:
+	var out := ""
+	var prev_space := false
+	for i in raw.length():
+		var code := raw.unicode_at(i)
+		if code < 32 or code == 127:
+			if not prev_space and not out.is_empty():
+				out += " "
+				prev_space = true
+			continue
+		var ch := raw[i]
+		if ch == " ":
+			if not prev_space and not out.is_empty():
+				out += " "
+				prev_space = true
+		else:
+			out += ch
+			prev_space = false
+	return out.strip_edges()
+
+
+static func validate_player_name(raw: String) -> String:
+	var clean := sanitize_player_name(raw)
+	if clean.is_empty():
+		return "Nama alkemis tidak boleh kosong."
+	if clean.length() < PLAYER_NAME_MIN_LEN:
+		return "Nama minimal %d karakter." % PLAYER_NAME_MIN_LEN
+	if clean.length() > PLAYER_NAME_MAX_LEN:
+		return "Nama maksimal %d karakter." % PLAYER_NAME_MAX_LEN
+	return ""
+
+
+static func get_emblem_info(emblem_id: String) -> Dictionary:
+	if emblem_id == DEFAULT_EMBLEM_ID or not PROFILE_EMBLEM_ORDER.has(emblem_id):
+		return {
+			"id": DEFAULT_EMBLEM_ID,
+			"label": "Labu Alkimia",
+			"icon": "res://assets/ui/campaign/elements/alchemy_flask.svg",
+			"color": Color(0.40, 0.72, 0.65),
+		}
+	var info: Dictionary = ElementDataRef.get_info(emblem_id)
+	return {
+		"id": emblem_id,
+		"label": str(info.get("name", emblem_id)),
+		"icon": str(info.get("icon", ElementDataRef.DEFAULT_ICON)),
+		"color": info.get("color", Color(0.40, 0.72, 0.65)),
+	}
+
+
+func has_player_profile() -> bool:
+	return not str(player_profile.get("name", "")).is_empty()
+
+
+func get_player_name() -> String:
+	return str(player_profile.get("name", ""))
+
+
+func get_player_title() -> String:
+	var title := str(player_profile.get("title", DEFAULT_PROFILE_TITLE))
+	return title if PROFILE_TITLES.has(title) else DEFAULT_PROFILE_TITLE
+
+
+func get_player_emblem_id() -> String:
+	var emb := str(player_profile.get("emblem", DEFAULT_EMBLEM_ID))
+	return emb if PROFILE_EMBLEM_ORDER.has(emb) else DEFAULT_EMBLEM_ID
+
+
+func set_player_profile(display_name: String, emblem_id: String = DEFAULT_EMBLEM_ID, title: String = DEFAULT_PROFILE_TITLE) -> bool:
+	if not validate_player_name(display_name).is_empty():
+		return false
+	var clean_name := sanitize_player_name(display_name)
+	var clean_emblem := emblem_id if PROFILE_EMBLEM_ORDER.has(emblem_id) else DEFAULT_EMBLEM_ID
+	var clean_title := title if PROFILE_TITLES.has(title) else DEFAULT_PROFILE_TITLE
+	var now := int(Time.get_unix_time_from_system())
+	var existing_id := str(player_profile.get("id", ""))
+	var existing_created := int(player_profile.get("created_at", 0))
+	player_profile = {
+		"id": existing_id if not existing_id.is_empty() else _generate_profile_id(),
+		"name": clean_name,
+		"emblem": clean_emblem,
+		"title": clean_title,
+		"created_at": existing_created if existing_created > 0 else now,
+		"updated_at": now,
+	}
+	save_campaign_progress()
+	profile_changed.emit(player_profile.duplicate())
+	return true
+
+
+func reset_player_profile() -> void:
+	_reset_profile_memory()
+	save_campaign_progress()
+	profile_changed.emit({})
+
+
 func reset_achievements() -> void:
 	_reset_achievements_memory()
 	save_campaign_progress()
@@ -579,12 +704,20 @@ func save_campaign_progress() -> void:
 	cfg.set_value("achievements", "unlocked", unlocked_achievements.duplicate())
 	cfg.set_value("achievements", "stats", achievement_stats.duplicate())
 	cfg.set_value("achievements", "sets", achievement_sets.duplicate(true))
+	if has_player_profile():
+		cfg.set_value("profile", "id", str(player_profile.get("id", "")))
+		cfg.set_value("profile", "name", str(player_profile.get("name", "")))
+		cfg.set_value("profile", "emblem", get_player_emblem_id())
+		cfg.set_value("profile", "title", get_player_title())
+		cfg.set_value("profile", "created_at", int(player_profile.get("created_at", 0)))
+		cfg.set_value("profile", "updated_at", int(player_profile.get("updated_at", 0)))
 	cfg.save(save_path)
 
 
 func load_campaign_progress() -> void:
 	_reset_progress_memory()
 	_reset_achievements_memory()
+	_reset_profile_memory()
 	if not persistence_enabled or not FileAccess.file_exists(save_path):
 		return
 	var cfg := ConfigFile.new()
@@ -633,6 +766,25 @@ func load_campaign_progress() -> void:
 					if not s.is_empty() and not clean_arr.has(s):
 						clean_arr.append(s)
 				achievement_sets[str(set_k)] = clean_arr
+	var loaded_name := sanitize_player_name(str(cfg.get_value("profile", "name", "")))
+	if validate_player_name(loaded_name).is_empty():
+		var loaded_id := str(cfg.get_value("profile", "id", "")).strip_edges()
+		var loaded_emblem := str(cfg.get_value("profile", "emblem", DEFAULT_EMBLEM_ID))
+		if not PROFILE_EMBLEM_ORDER.has(loaded_emblem):
+			loaded_emblem = DEFAULT_EMBLEM_ID
+		var loaded_title := str(cfg.get_value("profile", "title", DEFAULT_PROFILE_TITLE))
+		if not PROFILE_TITLES.has(loaded_title):
+			loaded_title = DEFAULT_PROFILE_TITLE
+		var created_ts := maxi(0, int(cfg.get_value("profile", "created_at", 0)))
+		var updated_ts := maxi(created_ts, int(cfg.get_value("profile", "updated_at", created_ts)))
+		player_profile = {
+			"id": loaded_id if not loaded_id.is_empty() else _generate_profile_id(),
+			"name": loaded_name,
+			"emblem": loaded_emblem,
+			"title": loaded_title,
+			"created_at": created_ts,
+			"updated_at": updated_ts,
+		}
 	sanitize_loadout_for_unlocks()
 
 

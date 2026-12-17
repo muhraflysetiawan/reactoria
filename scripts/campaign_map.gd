@@ -192,9 +192,19 @@ func _layout_stage_pins() -> void:
 func _refresh_ui() -> void:
 	var cleared_count := GameData.cleared_stages.size()
 	var total_stages := GameData.CAMPAIGN_STAGES.size()
-	progress_label.text = "Stage Takluk: %d/%d  |  Unsur: %d/8" % [
-		cleared_count, total_stages, GameData.unlocked_elements.size()
-	]
+	progress_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	if GameData.has_player_profile():
+		var p_name := GameData.get_player_name()
+		var p_title := GameData.get_player_title()
+		progress_label.text = "%s (%s)  |  Stage: %d/%d  |  Unsur: %d/8" % [
+			p_name, p_title, cleared_count, total_stages, GameData.unlocked_elements.size()
+		]
+		progress_label.tooltip_text = "%s — %s" % [p_name, p_title]
+	else:
+		progress_label.text = "Stage Takluk: %d/%d  |  Unsur: %d/8" % [
+			cleared_count, total_stages, GameData.unlocked_elements.size()
+		]
+		progress_label.tooltip_text = ""
 
 	for i in _pin_buttons.size():
 		_style_pin_button(i)

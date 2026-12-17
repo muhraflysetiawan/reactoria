@@ -757,16 +757,26 @@ func _open_victory() -> void:
 		GameData.unlock_achievement("blitz_alchemist")
 	if GameData._ach_stats_dirty:
 		GameData.save_campaign_progress()
-	var summary := "Seluruh %d Golem dikalahkan dalam %s." % [_total_enemies, GameData.format_time(_elapsed_time)]
+	var actor := "%s (%s)" % [GameData.get_player_name(), GameData.get_player_title()] if GameData.has_player_profile() else ""
+	var summary := (
+		"%s mengalahkan seluruh %d Golem dalam %s." % [actor, _total_enemies, GameData.format_time(_elapsed_time)]
+		if not actor.is_empty()
+		else "Seluruh %d Golem dikalahkan dalam %s." % [_total_enemies, GameData.format_time(_elapsed_time)]
+	)
 	var actions: Array[Dictionary] = []
 
 	if bool(res.get("campaign_mode", false)):
 		var st: Dictionary = res["stage"]
 		var parts: Array[String] = []
 		var record_note := " (Rekor Baru!)" if bool(res.get("is_new_best", false)) else ""
-		parts.append("Stage %d (%s) ditaklukkan dalam %s%s." % [
-			int(st["stage_number"]), st["title"], GameData.format_time(_elapsed_time), record_note
-		])
+		if not actor.is_empty():
+			parts.append("%s menaklukkan Stage %d (%s) dalam %s%s." % [
+				actor, int(st["stage_number"]), st["title"], GameData.format_time(_elapsed_time), record_note
+			])
+		else:
+			parts.append("Stage %d (%s) ditaklukkan dalam %s%s." % [
+				int(st["stage_number"]), st["title"], GameData.format_time(_elapsed_time), record_note
+			])
 		var new_els: Array = res.get("newly_unlocked_elements", [])
 		if not new_els.is_empty():
 			parts.append("Unsur Baru Terbuka: %s." % ", ".join(new_els))

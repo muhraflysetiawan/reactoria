@@ -878,6 +878,107 @@ func _run_all_checks() -> void:
 	mm_ach.free()
 	print("VERIFY_ACHIEVEMENTS_OK")
 
+	# 11. Player profile validation, DB-ready schema, persistence & MainMenu onboarding/edit modal
+	var gd_p = wd_script.new()
+	gd_p.persistence_enabled = true
+	gd_p.save_path = "user://_verify_profile_tmp.cfg"
+	gd_p.reset_player_profile()
+	assert(gd_p.has_player_profile() == false, "Fresh profile should be empty")
+	assert(not gd_p.validate_player_name("").is_empty(), "Empty name must fail validation")
+	assert(not gd_p.validate_player_name("   ").is_empty(), "Whitespace-only name must fail validation")
+	assert(not gd_p.validate_player_name("A").is_empty(), "1-char name must fail validation")
+	assert(not gd_p.validate_player_name("123456789012345678901").is_empty(), "21-char name must fail validation")
+	assert(gd_p.sanitize_player_name("  Al\n  Kimi\t ") == "Al Kimi", "Name sanitizer strips control chars & collapses spaces")
+	assert(gd_p.set_player_profile("X", "H", "Alkemis Pemula") == false, "Invalid name rejected by set_player_profile")
+
+	var prof_events: Array[Dictionary] = []
+	gd_p.profile_changed.connect(func(p: Dictionary): prof_events.append(p))
+	assert(gd_p.set_player_profile("  Kaelen  ", "invalid_emblem", "Invalid Title") == true, "Valid name saves with fallback emblem/title")
+	assert(gd_p.has_player_profile() == true and gd_p.get_player_name() == "Kaelen", "Trimmed name stored")
+	assert(gd_p.get_player_emblem_id() == gd_p.DEFAULT_EMBLEM_ID, "Unknown emblem falls back to flask")
+	assert(gd_p.get_player_title() == gd_p.DEFAULT_PROFILE_TITLE, "Unknown title falls back to default")
+	var orig_id := str(gd_p.player_profile.get("id", ""))
+	var orig_created := int(gd_p.player_profile.get("created_at", 0))
+	assert(not orig_id.is_empty() and orig_created > 0, "DB-ready id and created_at generated on first create")
+
+	assert(gd_p.set_player_profile("Kaelen Prime", "Mg", "Penempa Unsur") == true, "Profile update succeeds")
+	assert(str(gd_p.player_profile.get("id", "")) == orig_id, "Profile edit preserves id")
+	assert(int(gd_p.player_profile.get("created_at", 0)) == orig_created, "Profile edit preserves created_at")
+	assert(prof_events.size() == 2, "profile_changed emitted on create and update")
+
+	# Campaign reset must preserve player profile
+	gd_p.reset_campaign_progress()
+	assert(gd_p.has_player_profile() and gd_p.get_player_name() == "Kaelen Prime", "Campaign reset preserves player profile")
+
+	# Persistence round-trip
+	var gd_p2 = wd_script.new()
+	gd_p2.persistence_enabled = true
+	gd_p2.save_path = "user://_verify_profile_tmp.cfg"
+	gd_p2.load_campaign_progress()
+	assert(gd_p2.has_player_profile() == true, "Persisted profile loaded")
+	assert(str(gd_p2.player_profile.get("id", "")) == orig_id, "Persisted profile id matches")
+	assert(gd_p2.get_player_name() == "Kaelen Prime" and gd_p2.get_player_emblem_id() == "Mg" and gd_p2.get_player_title() == "Penempa Unsur", "Persisted profile fields match")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_verify_profile_tmp.cfg"))
+	gd_p.free()
+	gd_p2.free()
+
+	# MainMenu first-time onboarding & edit flow
+	game_data_autoload.reset_player_profile()
+	game_data_autoload.has_played_intro = true
+	var mm_prof := (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(mm_prof)
+	var prof_panel = mm_prof._profile_panel
+	var prof_badge: Button = mm_prof._profile_badge_btn
+	assert(prof_panel != null and prof_panel.visible == true and prof_panel._required == true, "First-time MainMenu opens required ProfilePanel")
+	assert(prof_panel._cancel_btn.visible == false, "Cancel hidden in required first-time mode")
+	assert(prof_panel._save_btn.custom_minimum_size.y >= 44.0 and prof_badge.custom_minimum_size.y >= 44.0, "Profile controls >= 44px")
+
+	var esc_ev := InputEventKey.new()
+	esc_ev.physical_keycode = KEY_ESCAPE
+	esc_ev.pressed = true
+	prof_panel._input(esc_ev)
+	assert(prof_panel.visible == true, "ESC must not dismiss required first-time ProfilePanel")
+
+	prof_panel._name_input.text = "A"
+	prof_panel._on_save_pressed()
+	assert(prof_panel.visible == true and prof_panel._error_label.visible == true, "Short name shows validation error")
+
+	prof_panel._name_input.text = "Aria"
+	prof_panel._select_emblem("Cl")
+	prof_panel._title_option.select(1)
+	prof_panel._on_save_pressed()
+	prof_panel._sfx_click.stop()
+	assert(prof_panel.visible == false and prof_panel.is_processing_input() == false, "Valid submit closes ProfilePanel and disables _input")
+	assert(game_data_autoload.get_player_name() == "Aria" and game_data_autoload.get_player_emblem_id() == "Cl", "Profile saved to GameData")
+	assert(mm_prof._profile_name_label.text == "Aria" and mm_prof._profile_title_label.text == GameData.PROFILE_TITLES[1], "MainMenu badge updated after save")
+	root.remove_child(mm_prof)
+	mm_prof.free()
+
+	# Returning MainMenu keeps ProfilePanel closed; badge opens edit mode & ESC cancels safely
+	var mm_prof_ret := (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(mm_prof_ret)
+	var prof_panel_ret = mm_prof_ret._profile_panel
+	assert(prof_panel_ret.visible == false and prof_panel_ret.is_processing_input() == false, "Returning MainMenu keeps ProfilePanel hidden")
+	mm_prof_ret._on_profile_badge_pressed()
+	mm_prof_ret._sfx_click_player.stop()
+	assert(prof_panel_ret.visible == true and prof_panel_ret._required == false and prof_panel_ret._cancel_btn.visible == true, "Badge opens optional edit mode")
+	prof_panel_ret._name_input.text = "ChangedButCancelled"
+	prof_panel_ret._input(esc_ev)
+	prof_panel_ret._sfx_click.stop()
+	assert(prof_panel_ret.visible == false and game_data_autoload.get_player_name() == "Aria", "ESC cancels edit without overwriting profile")
+	root.remove_child(mm_prof_ret)
+	mm_prof_ret.free()
+
+	# CampaignMap displays active player name & title
+	var cm_prof := (load("res://scenes/campaign_map.tscn") as PackedScene).instantiate()
+	root.add_child(cm_prof)
+	var cm_prog_text: String = (cm_prof.get_node("%ProgressLabel") as Label).text
+	assert(cm_prog_text.contains("Aria") and cm_prog_text.contains(GameData.PROFILE_TITLES[1]), "CampaignMap topbar displays player name & title")
+	root.remove_child(cm_prof)
+	cm_prof.free()
+	game_data_autoload.reset_player_profile()
+	print("VERIFY_PROFILE_OK")
+
 	print("VERIFY_ALL_OPTIMIZATIONS_OK")
 	print("VERIFY_CORE_OK")
 	quit(0)
