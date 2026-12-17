@@ -3,8 +3,10 @@ class_name SettingsPanel
 ## Panel pengaturan bersama untuk Main Menu dan Pause Menu (Volume Master, Sensitivitas Kamera, & Kontrol Sentuh).
 
 signal closed
+signal hud_editor_toggled(active: bool)
 
 const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
+const HudEditorScript := preload("res://scripts/hud_editor.gd")
 
 const TOUCH_SHORT_LABELS: Array[String] = ["Otomatis", "Aktif", "Nonaktif"]
 const TOUCH_BUTTON_LABELS: Array[String] = [
@@ -19,10 +21,13 @@ const TOUCH_BUTTON_LABELS: Array[String] = [
 @onready var sens_value: Label = %SensValue
 @onready var touch_value: Label = %TouchValue
 @onready var touch_mode_button: Button = %TouchModeButton
+@onready var hud_layout_button: Button = %HudLayoutButton
 @onready var close_button: Button = %CloseButton
 @onready var backdrop: ColorRect = %Backdrop
+@onready var center_wrap: Control = $Center
 
 var _sfx_click: AudioStreamPlayer
+var _hud_editor: HudEditorScript = null
 
 
 func _ready() -> void:
@@ -37,6 +42,7 @@ func _ready() -> void:
 	volume_slider.value_changed.connect(_on_volume_changed)
 	sens_slider.value_changed.connect(_on_sens_changed)
 	touch_mode_button.pressed.connect(_on_touch_mode_pressed)
+	hud_layout_button.pressed.connect(_on_hud_layout_pressed)
 	close_button.pressed.connect(close)
 	backdrop.gui_input.connect(func(event: InputEvent):
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
@@ -48,8 +54,10 @@ func _ready() -> void:
 	sens_slider.focus_previous = volume_slider.get_path()
 	sens_slider.focus_next = touch_mode_button.get_path()
 	touch_mode_button.focus_previous = sens_slider.get_path()
-	touch_mode_button.focus_next = close_button.get_path()
-	close_button.focus_previous = touch_mode_button.get_path()
+	touch_mode_button.focus_next = hud_layout_button.get_path()
+	hud_layout_button.focus_previous = touch_mode_button.get_path()
+	hud_layout_button.focus_next = close_button.get_path()
+	close_button.focus_previous = hud_layout_button.get_path()
 	close_button.focus_next = volume_slider.get_path()
 	_sync_from_data()
 
@@ -67,6 +75,8 @@ func open() -> void:
 func close() -> void:
 	if not visible:
 		return
+	if _hud_editor != null and _hud_editor.visible:
+		_hud_editor.close_cancel()
 	_sfx_click.play()
 	GameData.save_campaign_progress()
 	set_process_input(false)
@@ -111,3 +121,25 @@ func _on_touch_mode_pressed() -> void:
 	var next_mode := (GameData.touch_controls_mode + 1) % 3
 	GameData.set_touch_controls_mode(next_mode)
 	_refresh_touch_mode_labels()
+
+
+func _on_hud_layout_pressed() -> void:
+	_sfx_click.play()
+	if _hud_editor == null:
+		_hud_editor = HudEditorScript.new()
+		_hud_editor.closed.connect(_on_hud_editor_closed)
+		add_child(_hud_editor)
+	backdrop.visible = false
+	center_wrap.visible = false
+	set_process_input(false)
+	hud_editor_toggled.emit(true)
+	var in_arena := get_tree().get_first_node_in_group("player") != null
+	_hud_editor.open(in_arena)
+
+
+func _on_hud_editor_closed(_saved: bool) -> void:
+	backdrop.visible = true
+	center_wrap.visible = true
+	set_process_input(true)
+	hud_editor_toggled.emit(false)
+	hud_layout_button.call_deferred("grab_focus")

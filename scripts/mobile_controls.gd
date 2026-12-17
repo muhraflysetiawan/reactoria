@@ -41,6 +41,9 @@ var _gameplay_allowed: bool = true
 var _joy_rest_pos: Vector2 = Vector2(132.0, 520.0)
 var _joy_origin: Vector2 = Vector2(132.0, 520.0)
 var _joy_knob_pos: Vector2 = Vector2(132.0, 520.0)
+var _joy_base_radius: float = JOY_BASE_RADIUS
+var _joy_knob_radius: float = JOY_KNOB_RADIUS
+var _joy_is_custom: bool = false
 var _joy_touch_id: int = -1
 
 # Camera drag state
@@ -65,6 +68,8 @@ func _ready() -> void:
 	resized.connect(_recompute_layout)
 	if not GameData.touch_controls_changed.is_connected(_on_touch_mode_changed):
 		GameData.touch_controls_changed.connect(_on_touch_mode_changed)
+	if not GameData.hud_layout_changed.is_connected(_on_hud_layout_changed):
+		GameData.hud_layout_changed.connect(_on_hud_layout_changed)
 
 	call_deferred("_bind_player")
 	_recompute_layout()
@@ -93,6 +98,11 @@ func set_gameplay_visible(allowed: bool) -> void:
 
 func _on_touch_mode_changed(_active: bool) -> void:
 	_sync_visibility()
+
+
+func _on_hud_layout_changed() -> void:
+	_recompute_layout()
+	queue_redraw()
 
 
 func _sync_visibility() -> void:
@@ -131,6 +141,20 @@ func _recompute_layout() -> void:
 	var s_bottom := float(safe["bottom"])
 
 	_joy_rest_pos = Vector2(128.0 + s_left, vp.y - 122.0 - s_bottom)
+	var joy_custom := GameData.get_hud_item("joystick")
+	if joy_custom.is_empty():
+		_joy_is_custom = false
+		_joy_base_radius = JOY_BASE_RADIUS
+		_joy_knob_radius = JOY_KNOB_RADIUS
+	else:
+		_joy_is_custom = true
+		var j_scale := float(joy_custom["scale"])
+		_joy_base_radius = JOY_BASE_RADIUS * j_scale
+		_joy_knob_radius = JOY_KNOB_RADIUS * j_scale
+		_joy_rest_pos = GameData.clamp_hud_center(
+			Vector2(float(joy_custom["x"]) * vp.x, float(joy_custom["y"]) * vp.y),
+			Vector2(_joy_base_radius, _joy_base_radius), vp, 6.0
+		)
 	if _joy_touch_id == -1:
 		_joy_origin = _joy_rest_pos
 		_joy_knob_pos = _joy_rest_pos
@@ -153,13 +177,26 @@ func _recompute_layout() -> void:
 	var reload_pos := atk_pos + Vector2(-84.0, -172.0)
 
 	_circle_buttons = {
-		"attack": {"pos": atk_pos, "r": 60.0, "label": atk_lbl, "icon": atk_icon, "visible": true},
-		"dodge": {"pos": dodge_pos, "r": 35.0, "label": "HINDAR", "icon": "dodge", "visible": true},
-		"secondary": {"pos": sec_pos, "r": 35.0, "label": sec_lbl, "icon": sec_icon, "visible": true},
-		"jump": {"pos": jump_pos, "r": 35.0, "label": "LOMPAT", "icon": "jump", "visible": true},
-		"lock_on": {"pos": lock_pos, "r": 35.0, "label": "KUNCI", "icon": "lock_on", "visible": true},
-		"reload": {"pos": reload_pos, "r": 35.0, "label": "ISI", "icon": "", "visible": is_gun},
+		"attack": {"pos": atk_pos, "r": 60.0, "label": atk_lbl, "icon": atk_icon, "visible": true, "scale": 1.0},
+		"dodge": {"pos": dodge_pos, "r": 35.0, "label": "HINDAR", "icon": "dodge", "visible": true, "scale": 1.0},
+		"secondary": {"pos": sec_pos, "r": 35.0, "label": sec_lbl, "icon": sec_icon, "visible": true, "scale": 1.0},
+		"jump": {"pos": jump_pos, "r": 35.0, "label": "LOMPAT", "icon": "jump", "visible": true, "scale": 1.0},
+		"lock_on": {"pos": lock_pos, "r": 35.0, "label": "KUNCI", "icon": "lock_on", "visible": true, "scale": 1.0},
+		"reload": {"pos": reload_pos, "r": 35.0, "label": "ISI", "icon": "", "visible": is_gun, "scale": 1.0},
 	}
+	for btn_id: String in _circle_buttons:
+		var bc := GameData.get_hud_item(btn_id)
+		if bc.is_empty():
+			continue
+		var b: Dictionary = _circle_buttons[btn_id]
+		var sc := float(bc["scale"])
+		var r := float(b["r"]) * sc
+		b["r"] = r
+		b["scale"] = sc
+		b["pos"] = GameData.clamp_hud_center(
+			Vector2(float(bc["x"]) * vp.x, float(bc["y"]) * vp.y),
+			Vector2(r, r), vp, 6.0
+		)
 
 	var slot1_id := GameData.get_slot_weapon_id(1)
 	_swap_visible = not slot1_id.is_empty()
@@ -168,6 +205,14 @@ func _recompute_layout() -> void:
 		var other_w := GameData.get_weapon_by_id(GameData.get_slot_weapon_id(other_slot))
 		_swap_label = "TUKAR: %s" % other_w.get("formula", "Slot")
 	_swap_rect = Rect2(atk_pos.x - 56.0, atk_pos.y - 222.0, 124.0, 48.0)
+	var swap_custom := GameData.get_hud_item("swap")
+	if not swap_custom.is_empty():
+		var sw_sz := Vector2(124.0, 48.0) * float(swap_custom["scale"])
+		var sw_c := GameData.clamp_hud_center(
+			Vector2(float(swap_custom["x"]) * vp.x, float(swap_custom["y"]) * vp.y),
+			sw_sz * 0.5, vp, 6.0
+		)
+		_swap_rect = Rect2(sw_c - sw_sz * 0.5, sw_sz)
 
 
 func _process(_delta: float) -> void:
@@ -225,8 +270,12 @@ func _input(event: InputEvent) -> void:
 
 
 func _is_reserved_top_right_hud(pos: Vector2) -> bool:
+	var parent_hud := get_parent()
+	if parent_hud:
+		var battle_ov := parent_hud.get_node_or_null("BattleOverlay")
+		if battle_ov and "pause_button" in battle_ov and battle_ov.pause_button != null and battle_ov.pause_button.visible:
+			return (battle_ov.pause_button as Control).get_global_rect().grow(4.0).has_point(pos)
 	var vp_w := size.x if size.x > 10.0 else 1152.0
-	# Biarkan tombol Pause di pojok kanan atas ditangani oleh BattleOverlay
 	return pos.y <= 80.0 and pos.x >= vp_w - 92.0
 
 
@@ -255,13 +304,17 @@ func _handle_pointer_down(touch_id: int, pos: Vector2) -> bool:
 		return true
 
 	var vp := size if size.x > 10.0 else Vector2(1152.0, 648.0)
-	if _joy_touch_id == -1 and pos.x <= vp.x * 0.42 and pos.y >= vp.y * 0.28:
+	var in_joy_zone := (pos.distance_to(_joy_rest_pos) <= _joy_base_radius * 1.65) if _joy_is_custom else (pos.x <= vp.x * 0.42 and pos.y >= vp.y * 0.28)
+	if _joy_touch_id == -1 and in_joy_zone:
 		_joy_touch_id = touch_id
-		var margin := JOY_BASE_RADIUS + 14.0
-		_joy_origin = Vector2(
-			clampf(pos.x, margin, vp.x * 0.42),
-			clampf(pos.y, vp.y * 0.30, vp.y - margin)
-		)
+		if _joy_is_custom:
+			_joy_origin = GameData.clamp_hud_center(pos, Vector2(_joy_base_radius, _joy_base_radius), vp, 6.0)
+		else:
+			var margin := _joy_base_radius + 14.0
+			_joy_origin = Vector2(
+				clampf(pos.x, margin, vp.x * 0.42),
+				clampf(pos.y, vp.y * 0.30, vp.y - margin)
+			)
 		_joy_knob_pos = pos
 		_update_joystick_vector(pos)
 		queue_redraw()
@@ -327,11 +380,11 @@ func _reset_all_touches() -> void:
 func _update_joystick_vector(pos: Vector2) -> void:
 	var delta := pos - _joy_origin
 	var dist := delta.length()
-	var clamped_dist := minf(dist, JOY_BASE_RADIUS)
+	var clamped_dist := minf(dist, _joy_base_radius)
 	var dir := (delta / dist) if dist > 0.001 else Vector2.ZERO
 	_joy_knob_pos = _joy_origin + dir * clamped_dist
 
-	var norm := clamped_dist / JOY_BASE_RADIUS
+	var norm := clamped_dist / maxf(1.0, _joy_base_radius)
 	if not _player:
 		return
 	if norm < JOY_DEADZONE:
@@ -382,19 +435,19 @@ func _draw_joystick() -> void:
 	var active := (_joy_touch_id != -1)
 	var ring_col := COL_TEAL if sprinting else (COL_TEXT if active else COL_BRONZE)
 
-	draw_circle(_joy_origin, JOY_BASE_RADIUS, COL_OBSIDIAN)
-	draw_arc(_joy_origin, JOY_BASE_RADIUS, 0.0, TAU, 40, ring_col, 2.5 if sprinting else 2.0, true)
-	draw_arc(_joy_origin, JOY_BASE_RADIUS * JOY_SPRINT_THRESHOLD, 0.0, TAU, 32, Color(0.55, 0.50, 0.40, 0.26), 1.2, true)
+	draw_circle(_joy_origin, _joy_base_radius, COL_OBSIDIAN)
+	draw_arc(_joy_origin, _joy_base_radius, 0.0, TAU, 40, ring_col, 2.5 if sprinting else 2.0, true)
+	draw_arc(_joy_origin, _joy_base_radius * JOY_SPRINT_THRESHOLD, 0.0, TAU, 32, Color(0.55, 0.50, 0.40, 0.26), 1.2, true)
 
 	if active and _joy_knob_pos.distance_squared_to(_joy_origin) > 4.0:
 		draw_line(_joy_origin, _joy_knob_pos, Color(ring_col.r, ring_col.g, ring_col.b, 0.55), 2.5, true)
 
 	var knob_fill := COL_TEAL if sprinting else (COL_OBSIDIAN_ACTIVE if active else Color(0.18, 0.18, 0.23, 0.92))
-	draw_circle(_joy_knob_pos, JOY_KNOB_RADIUS, knob_fill)
-	draw_arc(_joy_knob_pos, JOY_KNOB_RADIUS, 0.0, TAU, 28, COL_TEXT if active else COL_BRONZE, 2.0, true)
+	draw_circle(_joy_knob_pos, _joy_knob_radius, knob_fill)
+	draw_arc(_joy_knob_pos, _joy_knob_radius, 0.0, TAU, 28, COL_TEXT if active else COL_BRONZE, 2.0, true)
 
 	if sprinting:
-		_draw_centered_text(_joy_origin + Vector2(0, -JOY_BASE_RADIUS - JOY_KNOB_RADIUS - 10.0), "LARI", 11, COL_TEAL)
+		_draw_centered_text(_joy_origin + Vector2(0, -_joy_base_radius - _joy_knob_radius - 10.0), "LARI", 11, COL_TEAL)
 
 
 func _draw_action_buttons() -> void:
@@ -407,7 +460,8 @@ func _draw_action_buttons() -> void:
 		var sw_border := COL_TEAL if sw_pressed else COL_BRONZE
 		draw_rect(_swap_rect, sw_bg, true)
 		draw_rect(_swap_rect, sw_border, false, 2.0)
-		_draw_centered_text(_swap_rect.get_center() + Vector2(0, 4.0), _swap_label, 12, COL_TEXT)
+		var sw_font := maxi(10, roundi(12.0 * (_swap_rect.size.y / 48.0)))
+		_draw_centered_text(_swap_rect.get_center() + Vector2(0, 4.0), _swap_label, sw_font, COL_TEXT)
 
 	for btn_id: String in _circle_buttons:
 		var b: Dictionary = _circle_buttons[btn_id]
@@ -462,7 +516,8 @@ func _draw_action_buttons() -> void:
 		elif icon_tex != null:
 			draw_texture_rect(icon_tex, icon_rect, false, COL_ICON_BLACK)
 		else:
-			var f_size := 14 if btn_id == "attack" else 11
+			var b_scale := float(b.get("scale", 1.0))
+			var f_size := maxi(10, roundi((14.0 if btn_id == "attack" else 11.0) * b_scale))
 			var t_col := COL_TEAL if toggled_on else (COL_WARN if warn_state else COL_TEXT)
 			_draw_centered_text(pos + Vector2(0, 4.0), lbl, f_size, t_col)
 

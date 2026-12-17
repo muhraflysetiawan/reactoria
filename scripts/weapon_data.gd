@@ -3,6 +3,7 @@ extends Node
 ## mode kontrol sentuh (Mobile UI), transisi scene asynchronous (threaded), dan jembatan ke ChemistryData serta VfxPool.
 
 signal touch_controls_changed(active: bool)
+signal hud_layout_changed
 signal impact_frame_requested(tint: Color, intensity: float, duration: float, radial_lines: bool, dramatic: bool)
 signal hit_spark_requested(world_pos: Vector3, dir: Vector3, color: Color, spark_scale: float, tier: int)
 signal screen_shake_requested(trauma: float, fov_kick: float)
@@ -45,9 +46,13 @@ var selected_weapon_id: String = "h2o_sword":
 		loadout_weapons[active_slot] = val
 
 # Pengaturan global permainan
+const HUD_SCALE_MIN: float = 0.6
+const HUD_SCALE_MAX: float = 1.6
+
 var master_volume: float = 1.0
 var mouse_sensitivity: float = 0.003
 var touch_controls_mode: int = TouchMode.AUTO
+var hud_layout: Dictionary = {}
 
 # State Campaign Progression (-1 = mode bebas/pratinjau arena langsung tanpa filter stage)
 var current_stage_index: int = -1
@@ -211,6 +216,56 @@ func set_touch_controls_mode(mode: int) -> void:
 	var now_active := is_touch_controls_active()
 	if prev_active != now_active or mode == clamped:
 		touch_controls_changed.emit(now_active)
+
+
+func get_hud_item(id: String) -> Dictionary:
+	var raw = hud_layout.get(id, {})
+	if raw is Dictionary and raw.has("x") and raw.has("y"):
+		return {
+			"x": clampf(float(raw["x"]), 0.0, 1.0),
+			"y": clampf(float(raw["y"]), 0.0, 1.0),
+			"scale": clampf(float(raw.get("scale", 1.0)), HUD_SCALE_MIN, HUD_SCALE_MAX),
+		}
+	return {}
+
+
+func _sanitize_hud_layout(raw: Variant) -> Dictionary:
+	var clean := {}
+	if not (raw is Dictionary):
+		return clean
+	for key in raw:
+		var id := str(key)
+		var entry = raw[key]
+		if id.is_empty() or not (entry is Dictionary) or not (entry.has("x") and entry.has("y")):
+			continue
+		clean[id] = {
+			"x": clampf(float(entry["x"]), 0.0, 1.0),
+			"y": clampf(float(entry["y"]), 0.0, 1.0),
+			"scale": clampf(float(entry.get("scale", 1.0)), HUD_SCALE_MIN, HUD_SCALE_MAX),
+		}
+	return clean
+
+
+func set_hud_layout(new_layout: Dictionary) -> void:
+	hud_layout = _sanitize_hud_layout(new_layout)
+	hud_layout_changed.emit()
+	save_campaign_progress()
+
+
+func reset_hud_layout() -> void:
+	hud_layout.clear()
+	hud_layout_changed.emit()
+	save_campaign_progress()
+
+
+static func clamp_hud_center(center: Vector2, half_extents: Vector2, vp: Vector2, pad: float = 4.0) -> Vector2:
+	var min_x := half_extents.x + pad
+	var max_x := vp.x - half_extents.x - pad
+	var min_y := half_extents.y + pad
+	var max_y := vp.y - half_extents.y - pad
+	var cx := vp.x * 0.5 if min_x > max_x else clampf(center.x, min_x, max_x)
+	var cy := vp.y * 0.5 if min_y > max_y else clampf(center.y, min_y, max_y)
+	return Vector2(cx, cy)
 
 
 func get_safe_margins(vp: Viewport = null) -> Dictionary:
@@ -413,6 +468,7 @@ func save_campaign_progress() -> void:
 	cfg.set_value("settings", "mouse_sensitivity", mouse_sensitivity)
 	cfg.set_value("settings", "touch_controls_mode", touch_controls_mode)
 	cfg.set_value("settings", "loadout_weapons", loadout_weapons.duplicate())
+	cfg.set_value("settings", "hud_layout", hud_layout.duplicate(true))
 	cfg.save(save_path)
 
 
@@ -442,6 +498,7 @@ func load_campaign_progress() -> void:
 	var loaded_loadout = cfg.get_value("settings", "loadout_weapons", loadout_weapons)
 	if loaded_loadout is Array and loaded_loadout.size() >= 2:
 		loadout_weapons.assign([str(loaded_loadout[0]), str(loaded_loadout[1])])
+	hud_layout = _sanitize_hud_layout(cfg.get_value("settings", "hud_layout", {}))
 	sanitize_loadout_for_unlocks()
 
 

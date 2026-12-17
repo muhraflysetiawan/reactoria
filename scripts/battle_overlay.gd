@@ -55,6 +55,7 @@ var _last_readiness_key: String = ""
 var _sfx_hover: AudioStreamPlayer
 var _sfx_click: AudioStreamPlayer
 var _first_button: Button = null
+var _hud_defaults: Dictionary = {}
 
 
 static func _set_label_if_changed(lbl: Label, txt: String) -> void:
@@ -77,14 +78,18 @@ func _ready() -> void:
 	_sfx_click = sfx[1]
 
 	pause_button.pressed.connect(_on_pause_button_pressed)
+	resized.connect(_sync_mobile_hud_layout)
 	if not GameData.touch_controls_changed.is_connected(_on_touch_controls_changed):
 		GameData.touch_controls_changed.connect(_on_touch_controls_changed)
+	if not GameData.hud_layout_changed.is_connected(_sync_mobile_hud_layout):
+		GameData.hud_layout_changed.connect(_sync_mobile_hud_layout)
 	if not GameData.impact_frame_requested.is_connected(_on_impact_frame_requested):
 		GameData.impact_frame_requested.connect(_on_impact_frame_requested)
 	if not GameData.hit_spark_requested.is_connected(_on_hit_spark_requested):
 		GameData.hit_spark_requested.connect(_on_hit_spark_requested)
 
 	settings_panel.closed.connect(_on_settings_closed)
+	settings_panel.hud_editor_toggled.connect(_on_hud_editor_toggled)
 	call_deferred("_bind_arena_entities")
 
 
@@ -505,25 +510,82 @@ func _on_touch_controls_changed(_active: bool) -> void:
 	_refresh_status_hud()
 
 
+func _get_hud_controls() -> Dictionary:
+	var controls := {
+		"top_status": get_node_or_null("TopStatusChip") as Control,
+		"target_panel": target_panel,
+		"combat_hints": combat_hints_panel,
+		"pause_btn": pause_button,
+	}
+	var parent_hud := get_parent()
+	if parent_hud:
+		controls["health_bar"] = parent_hud.get_node_or_null("HealthBarUI") as Control
+		controls["ammo_ui"] = parent_hud.get_node_or_null("AmmoUI") as Control
+	return controls
+
+
+func _capture_hud_defaults(controls: Dictionary) -> void:
+	for id: String in controls:
+		var ctrl: Control = controls[id]
+		if ctrl == null or _hud_defaults.has(id):
+			continue
+		var fallback_size := Vector2(
+			absf(ctrl.offset_right - ctrl.offset_left),
+			absf(ctrl.offset_bottom - ctrl.offset_top)
+		)
+		_hud_defaults[id] = {
+			"anchor_left": ctrl.anchor_left,
+			"anchor_top": ctrl.anchor_top,
+			"anchor_right": ctrl.anchor_right,
+			"anchor_bottom": ctrl.anchor_bottom,
+			"offset_left": ctrl.offset_left,
+			"offset_top": ctrl.offset_top,
+			"offset_right": ctrl.offset_right,
+			"offset_bottom": ctrl.offset_bottom,
+			"scale": ctrl.scale,
+			"size": ctrl.size if (ctrl.size.x > 1.0 and ctrl.size.y > 1.0) else fallback_size,
+		}
+
+
+func _restore_hud_default(ctrl: Control, def: Dictionary) -> void:
+	ctrl.anchor_left = float(def["anchor_left"])
+	ctrl.anchor_top = float(def["anchor_top"])
+	ctrl.anchor_right = float(def["anchor_right"])
+	ctrl.anchor_bottom = float(def["anchor_bottom"])
+	ctrl.offset_left = float(def["offset_left"])
+	ctrl.offset_top = float(def["offset_top"])
+	ctrl.offset_right = float(def["offset_right"])
+	ctrl.offset_bottom = float(def["offset_bottom"])
+	ctrl.pivot_offset = Vector2.ZERO
+	ctrl.scale = def["scale"]
+
+
 func _sync_mobile_hud_layout() -> void:
 	var touch_on := GameData.is_touch_controls_active()
 	var playing := (_state == OverlayState.PLAYING)
 	var safe := GameData.get_safe_margins(get_viewport())
 	var s_right := float(safe["right"])
 
+	var controls := _get_hud_controls()
+	_capture_hud_defaults(controls)
+	for id: String in controls:
+		var ctrl: Control = controls[id]
+		if ctrl != null and _hud_defaults.has(id):
+			_restore_hud_default(ctrl, _hud_defaults[id])
+
 	pause_button.visible = touch_on and playing
 	pause_button.offset_right = -24.0 - s_right
 	pause_button.offset_left = -72.0 - s_right
 	combat_hints_panel.visible = not touch_on
 
-	var top_chip := get_node_or_null("TopStatusChip") as Control
+	var top_chip: Control = controls["top_status"]
 	if top_chip:
 		top_chip.offset_left = -224.0 if touch_on else -220.0
 		top_chip.offset_right = 212.0 if touch_on else 220.0
 
 	var parent_hud := get_parent()
 	if parent_hud:
-		var ammo_node := parent_hud.get_node_or_null("AmmoUI") as Control
+		var ammo_node: Control = controls.get("ammo_ui", null)
 		if ammo_node:
 			var right_pad := (-84.0 - s_right) if touch_on else -32.0
 			var ammo_w := 256.0 if touch_on else 288.0
@@ -532,6 +594,32 @@ func _sync_mobile_hud_layout() -> void:
 		var mobile_ctrl := parent_hud.get_node_or_null("MobileControls")
 		if mobile_ctrl and mobile_ctrl.has_method("set_gameplay_visible"):
 			mobile_ctrl.set_gameplay_visible(playing)
+
+	var vp := size if (size.x > 10.0 and size.y > 10.0) else get_viewport_rect().size
+	if vp.x <= 10.0 or vp.y <= 10.0:
+		vp = Vector2(1152.0, 648.0)
+
+	for id: String in controls:
+		var ctrl: Control = controls[id]
+		if ctrl == null or not _hud_defaults.has(id):
+			continue
+		var custom := GameData.get_hud_item(id)
+		if custom.is_empty():
+			continue
+		var def: Dictionary = _hud_defaults[id]
+		var base_scale: Vector2 = def["scale"]
+		var base_size: Vector2 = ctrl.size if (ctrl.size.x > 1.0 and ctrl.size.y > 1.0) else def["size"]
+		if id == "ammo_ui":
+			base_size = Vector2(256.0 if touch_on else 288.0, float(def["size"].y))
+		var final_scale := base_scale * float(custom["scale"])
+		var vis_size := base_size * final_scale
+		var target_c := Vector2(float(custom["x"]) * vp.x, float(custom["y"]) * vp.y)
+		var clamped_c := GameData.clamp_hud_center(target_c, vis_size * 0.5, vp, 6.0)
+		ctrl.set_anchors_preset(Control.PRESET_TOP_LEFT, false)
+		ctrl.pivot_offset = Vector2.ZERO
+		ctrl.scale = final_scale
+		ctrl.size = base_size
+		ctrl.position = clamped_c - vis_size * 0.5
 
 
 func _refresh_status_hud() -> void:
@@ -836,6 +924,11 @@ func _open_settings() -> void:
 func _on_settings_closed() -> void:
 	if modal_root.visible and _first_button and is_instance_valid(_first_button):
 		_first_button.call_deferred("grab_focus")
+
+
+func _on_hud_editor_toggled(active: bool) -> void:
+	if _state != OverlayState.PLAYING:
+		modal_root.visible = not active
 
 
 func _retry_arena() -> void:

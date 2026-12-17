@@ -674,6 +674,136 @@ func _run_all_checks() -> void:
 
 	game_data_autoload.set_touch_controls_mode(game_data_autoload.TouchMode.AUTO)
 	print("VERIFY_MOBILE_UI_OK")
+
+	# 9. Custom HUD persistence, clamping, live HUD application & HudEditor flow
+	var gd_h = wd_script.new()
+	gd_h.persistence_enabled = true
+	gd_h.save_path = "user://_verify_hud_tmp.cfg"
+	var hud_sig_count := [0]
+	gd_h.hud_layout_changed.connect(func(): hud_sig_count[0] += 1)
+	gd_h.set_hud_layout({
+		"health_bar": {"x": 0.25, "y": 0.15, "scale": 1.35},
+		"attack": {"x": 2.5, "y": -0.5, "scale": 9.0},
+	})
+	assert(hud_sig_count[0] == 1, "set_hud_layout should emit hud_layout_changed")
+
+	var gd_h2 = wd_script.new()
+	gd_h2.persistence_enabled = true
+	gd_h2.save_path = "user://_verify_hud_tmp.cfg"
+	gd_h2.load_campaign_progress()
+	var hb_loaded: Dictionary = gd_h2.get_hud_item("health_bar")
+	var atk_loaded: Dictionary = gd_h2.get_hud_item("attack")
+	assert(absf(float(hb_loaded["x"]) - 0.25) < 0.001 and absf(float(hb_loaded["scale"]) - 1.35) < 0.001, "HUD layout round-tripped")
+	assert(is_equal_approx(float(atk_loaded["x"]), 1.0) and is_equal_approx(float(atk_loaded["y"]), 0.0), "HUD coordinates clamped to [0, 1]")
+	assert(is_equal_approx(float(atk_loaded["scale"]), gd_h.HUD_SCALE_MAX), "HUD scale clamped to HUD_SCALE_MAX")
+	gd_h.reset_hud_layout()
+	assert(gd_h.hud_layout.is_empty() and hud_sig_count[0] == 2, "reset_hud_layout clears layout and emits signal")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_verify_hud_tmp.cfg"))
+	gd_h.free()
+	gd_h2.free()
+
+	game_data_autoload.set_touch_controls_mode(game_data_autoload.TouchMode.ON)
+	game_data_autoload.loadout_weapons.assign(["hcl_gun", "koh_bow"])
+	game_data_autoload.active_slot = 0
+	game_data_autoload.selected_weapon_id = "hcl_gun"
+	game_data_autoload.reset_hud_layout()
+
+	var main_hud := main_scene.instantiate()
+	root.add_child(main_hud)
+	var health_ui_h := main_hud.get_node("HUD/HealthBarUI") as Control
+	var battle_ov_h := main_hud.get_node("HUD/BattleOverlay")
+	var mobile_ctrl_h := main_hud.get_node("HUD/MobileControls")
+	var player_h := main_hud.get_node("Player")
+	mobile_ctrl_h._bind_player()
+	battle_ov_h._bind_arena_entities()
+	assert(health_ui_h.scale.is_equal_approx(Vector2(0.3, 0.3)), "Default HealthBarUI scale is 0.3")
+
+	game_data_autoload.set_hud_layout({
+		"health_bar": {"x": 0.30, "y": 0.20, "scale": 1.4},
+		"pause_btn": {"x": 0.15, "y": 0.10, "scale": 1.25},
+		"joystick": {"x": 0.78, "y": 0.72, "scale": 1.3},
+		"attack": {"x": 0.22, "y": 0.70, "scale": 1.25},
+		"swap": {"x": 0.50, "y": 0.80, "scale": 1.2},
+	})
+	assert(health_ui_h.scale.is_equal_approx(Vector2(0.42, 0.42)), "Custom HealthBarUI scales relative to base 0.3")
+	assert(battle_ov_h.pause_button.scale.is_equal_approx(Vector2(1.25, 1.25)), "Custom PauseButton scale applied")
+	assert(mobile_ctrl_h._joy_is_custom == true and is_equal_approx(mobile_ctrl_h._joy_base_radius, 68.0 * 1.3), "Custom joystick radius scaled")
+	assert(is_equal_approx(float(mobile_ctrl_h._circle_buttons["attack"]["r"]), 60.0 * 1.25), "Custom attack radius scaled")
+	assert(mobile_ctrl_h._is_reserved_top_right_hud(battle_ov_h.pause_button.get_global_rect().get_center()) == true, "Moved PauseButton rect stays reserved")
+
+	# Touch custom joystick at new right-side location
+	var custom_joy_down := InputEventScreenTouch.new()
+	custom_joy_down.index = 4
+	custom_joy_down.pressed = true
+	custom_joy_down.position = mobile_ctrl_h._joy_rest_pos
+	mobile_ctrl_h._input(custom_joy_down)
+	var custom_joy_drag := InputEventScreenDrag.new()
+	custom_joy_drag.index = 4
+	custom_joy_drag.position = mobile_ctrl_h._joy_rest_pos + Vector2(0.0, -90.0)
+	custom_joy_drag.relative = Vector2(0.0, -90.0)
+	mobile_ctrl_h._input(custom_joy_drag)
+	assert(player_h.mobile_move_vector.y < -0.7, "Moved custom joystick responds to touch at new position")
+	custom_joy_down.pressed = false
+	mobile_ctrl_h._input(custom_joy_down)
+
+	game_data_autoload.reset_hud_layout()
+	assert(health_ui_h.scale.is_equal_approx(Vector2(0.3, 0.3)), "Reset restores default HealthBarUI scale")
+	assert(mobile_ctrl_h._joy_is_custom == false and is_equal_approx(mobile_ctrl_h._joy_base_radius, 68.0), "Reset restores default joystick")
+
+	# Test SettingsPanel -> HudEditor open, drag, resize, cancel, save & toolbar controls
+	var sp_h = battle_ov_h.settings_panel
+	assert((sp_h.get_node("%HudLayoutButton") as Control).custom_minimum_size.y >= 44.0, "HudLayoutButton >= 44px")
+	battle_ov_h._open_pause()
+	sp_h.open()
+	sp_h._on_hud_layout_pressed()
+	var ed = sp_h._hud_editor
+	assert(ed != null and ed.visible == true, "HudEditor opens from SettingsPanel")
+	assert(ed.size.x > 100.0 and ed.size.y > 100.0, "HudEditor fills viewport so _gui_input receives clicks")
+	assert(ed.is_processing() == false, "HudEditor keeps _process disabled")
+	assert(sp_h.is_processing_input() == false, "SettingsPanel suspends _input while HudEditor is open")
+	assert(battle_ov_h.modal_root.visible == false, "Pause ModalRoot hides while editing HUD in Arena")
+
+	# Verify clicking another HUD element switches selection via _gui_input (not stuck on initial item)
+	var ammo_center: Vector2 = ed._resolved_items()["ammo_ui"]["center_scaled"]
+	assert(not ed._toolbar.get_rect().has_point(ammo_center), "Toolbar must not cover AmmoUI")
+	assert(not ed._toolbar.get_rect().has_point(ed._resolved_items()["top_status"]["center_scaled"]), "Toolbar must not cover TopStatusChip")
+	assert(not ed._toolbar.get_rect().has_point(ed._resolved_items()["target_panel"]["center_scaled"]), "Toolbar must not cover TargetPanel")
+	var click_ammo := InputEventMouseButton.new()
+	click_ammo.button_index = MOUSE_BUTTON_LEFT
+	click_ammo.pressed = true
+	click_ammo.position = ammo_center
+	ed._gui_input(click_ammo)
+	click_ammo.pressed = false
+	ed._gui_input(click_ammo)
+	assert(ed._selected_id == "ammo_ui", "Clicking AmmoUI switches HudEditor selection")
+
+	# Modify draft and cancel -> GameData.hud_layout must remain empty
+	ed._selected_id = "attack"
+	ed._set_item_position("attack", Vector2(300.0, 400.0))
+	ed._set_item_scale("attack", 1.3)
+	ed._on_flip_toolbar_pressed()
+	assert(ed._toolbar_at_bottom == true, "Toolbar flips to bottom")
+	ed._on_toggle_mode_pressed()
+	assert(ed._mode_mobile == false, "Mode toggles to Desktop")
+	ed.close_cancel()
+	assert(ed.visible == false and game_data_autoload.hud_layout.is_empty(), "Cancel discards HUD draft")
+	assert(battle_ov_h.modal_root.visible == true, "Pause ModalRoot restores after closing HudEditor")
+
+	# Open again, modify draft and save -> GameData.hud_layout updated
+	sp_h._on_hud_layout_pressed()
+	ed._selected_id = "attack"
+	ed._set_item_position("attack", Vector2(260.0, 420.0))
+	ed._set_item_scale("attack", 1.2)
+	ed.close_save()
+	var saved_atk: Dictionary = game_data_autoload.get_hud_item("attack")
+	assert(not saved_atk.is_empty() and absf(float(saved_atk["scale"]) - 1.2) < 0.001, "Save commits HUD draft to GameData")
+	sp_h.close()
+	game_data_autoload.reset_hud_layout()
+	game_data_autoload.set_touch_controls_mode(game_data_autoload.TouchMode.AUTO)
+
+	root.remove_child(main_hud)
+	main_hud.free()
+	print("VERIFY_CUSTOM_HUD_OK")
 	print("VERIFY_ALL_OPTIMIZATIONS_OK")
 	print("VERIFY_CORE_OK")
 	quit(0)

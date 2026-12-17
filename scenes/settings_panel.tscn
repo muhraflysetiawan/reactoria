@@ -204,6 +204,33 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
 theme_override_styles/focus = SubResource("StyleBoxFlat_btn_hover")
 text = "Otomatis (Deteksi Perangkat)"
 
+[node name="HudBox" type="VBoxContainer" parent="Center/Card/VBox"]
+layout_mode = 2
+theme_override_constants/separation = 6
+
+[node name="HudLabel" type="Label" parent="Center/Card/VBox/HudBox"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_fonts/font = ExtResource("3_med")
+theme_override_font_sizes/font_size = 15
+text = "Tata Letak HUD"
+
+[node name="HudLayoutButton" type="Button" parent="Center/Card/VBox/HudBox"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+mouse_default_cursor_shape = 2
+theme_override_colors/font_color = Color(0.95, 0.92, 0.85, 1)
+theme_override_colors/font_hover_color = Color(1, 1, 1, 1)
+theme_override_colors/font_focus_color = Color(1, 1, 1, 1)
+theme_override_fonts/font = ExtResource("3_med")
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxFlat_btn_normal")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/hover = SubResource("StyleBoxFlat_btn_hover")
+theme_override_styles/focus = SubResource("StyleBoxFlat_btn_hover")
+text = "Atur Tata Letak HUD"
+
 [node name="FooterSpacer" type="Control" parent="Center/Card/VBox"]
 custom_minimum_size = Vector2(0, 2)
 layout_mode = 2
