@@ -1015,6 +1015,7 @@ func _apply_status_dot(dot_dmg: float) -> void:
 	var meta: Dictionary = GameData.STATUS_DISPLAY.get(active_status, {})
 	_spawn_floating_text("-%d" % roundi(dot_dmg), meta.get("color", Color.ORANGE), 0.85)
 	if current_health <= 0.0:
+		GameData.unlock_achievement("silent_corrosion")
 		is_aggroed = false
 		_set_state(State.DEAD)
 
@@ -1057,7 +1058,11 @@ func take_damage(amount: float, weapon_data: Dictionary = {}, allow_reaction: bo
 
 		rx_name = eval["reaction_name"]
 		var eff_tag: String = eval["effectiveness_tag"]
+		if elem_mult >= 1.25:
+			GameData.increment_achievement_stat("effective_hits", 1)
 		if not rx_name.is_empty():
+			GameData.increment_achievement_stat("reactions", 1)
+			GameData.record_achievement_set("reaction_types", rx_name)
 			triggered_stagger = bool(eval["reaction_stagger"])
 			rx_col = eval["reaction_color"]
 			_spawn_floating_text("%s %d" % [rx_name, roundi(total_damage)], rx_col, 1.35)

@@ -7,10 +7,12 @@ signal hud_layout_changed
 signal impact_frame_requested(tint: Color, intensity: float, duration: float, radial_lines: bool, dramatic: bool)
 signal hit_spark_requested(world_pos: Vector3, dir: Vector3, color: Color, spark_scale: float, tier: int)
 signal screen_shake_requested(trauma: float, fov_kick: float)
+signal achievement_unlocked(achievement: Dictionary)
 
 enum TouchMode {AUTO = 0, ON = 1, OFF = 2}
 
 const ChemistryDataRef := preload("res://scripts/chemistry_data.gd")
+const AchievementDataRef := preload("res://scripts/achievement_data.gd")
 const VfxPoolRef := preload("res://scripts/vfx_pool.gd")
 const CombatFeedbackRef := preload("res://scripts/combat_feedback.gd")
 
@@ -21,6 +23,7 @@ const ELEMENT_MATCHUPS: Dictionary = ChemistryDataRef.ELEMENT_MATCHUPS
 const STATUS_DISPLAY: Dictionary = ChemistryDataRef.STATUS_DISPLAY
 const CHAIN_REACTIONS: Array[Dictionary] = ChemistryDataRef.CHAIN_REACTIONS
 const CAMPAIGN_STAGES: Array[Dictionary] = ChemistryDataRef.CAMPAIGN_STAGES
+const ACHIEVEMENTS: Array[Dictionary] = AchievementDataRef.ACHIEVEMENTS
 
 const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
 const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
@@ -60,6 +63,9 @@ var highest_unlocked_stage: int = 0
 var cleared_stages: Dictionary = {}
 var stage_best_times: Dictionary = {}
 var unlocked_elements: Array[String] = ["H", "O", "Mg", "C"]
+var unlocked_achievements: Dictionary = {}
+var achievement_stats: Dictionary = {}
+var achievement_sets: Dictionary = {}
 var persistence_enabled: bool = true
 var save_path: String = SAVE_PATH
 
@@ -70,6 +76,16 @@ var _transition_rect: ColorRect = null
 var _banner_box: VBoxContainer = null
 var _banner_title: Label = null
 var _banner_sub: Label = null
+var _toast_layer: CanvasLayer = null
+var _toast_card: PanelContainer = null
+var _toast_accent: ColorRect = null
+var _toast_title: Label = null
+var _toast_desc: Label = null
+var _toast_sfx: AudioStreamPlayer = null
+var _toast_queue: Array[Dictionary] = []
+var _toast_active: bool = false
+var _toast_tween: Tween = null
+var _ach_stats_dirty: bool = false
 var _menu_bgm: AudioStreamPlayer = null
 var _bgm_tween: Tween = null
 
@@ -89,6 +105,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if _ach_stats_dirty:
+		save_campaign_progress()
 	reset_time_scale()
 
 
@@ -430,6 +448,13 @@ func complete_current_stage(clear_time_sec: float) -> Dictionary:
 			newly_unlocked_elements.append(el)
 
 	save_campaign_progress()
+	var stage_num := int(stage.get("stage_number", 0))
+	if stage_num == 1:
+		unlock_achievement("first_spark")
+	elif stage_num == 6:
+		unlock_achievement("castle_conqueror")
+	if unlocked_elements.size() >= 8:
+		unlock_achievement("element_collector")
 	return {
 		"campaign_mode": true,
 		"stage": stage,
@@ -448,6 +473,87 @@ func _reset_progress_memory() -> void:
 	unlocked_elements.assign(STARTER_ELEMENTS)
 
 
+func _reset_achievements_memory() -> void:
+	unlocked_achievements.clear()
+	achievement_stats.clear()
+	achievement_sets.clear()
+	_ach_stats_dirty = false
+
+
+func reset_achievements() -> void:
+	_reset_achievements_memory()
+	save_campaign_progress()
+
+
+func is_achievement_unlocked(ach_id: String) -> bool:
+	return bool(unlocked_achievements.has(ach_id))
+
+
+func get_unlocked_achievement_count() -> int:
+	return unlocked_achievements.size()
+
+
+func get_achievement_progress(ach_id: String) -> Dictionary:
+	var ach := AchievementDataRef.get_by_id(ach_id)
+	if ach.is_empty():
+		return {"current": 0, "target": 1, "unlocked": false}
+	var target := maxi(1, int(ach.get("target", 1)))
+	var unlocked := is_achievement_unlocked(ach_id)
+	if unlocked:
+		return {"current": target, "target": target, "unlocked": true}
+	var current := 0
+	if ach_id == "element_collector":
+		current = unlocked_elements.size()
+	elif ach.has("stat_key"):
+		current = int(achievement_stats.get(str(ach["stat_key"]), 0))
+	elif ach.has("set_key"):
+		var arr = achievement_sets.get(str(ach["set_key"]), [])
+		current = arr.size() if arr is Array else 0
+	return {"current": clampi(current, 0, target), "target": target, "unlocked": false}
+
+
+func unlock_achievement(ach_id: String) -> bool:
+	if unlocked_achievements.has(ach_id):
+		return false
+	var ach := AchievementDataRef.get_by_id(ach_id)
+	if ach.is_empty():
+		return false
+	unlocked_achievements[ach_id] = int(Time.get_unix_time_from_system())
+	_ach_stats_dirty = false
+	save_campaign_progress()
+	achievement_unlocked.emit(ach)
+	_queue_achievement_toast(ach)
+	return true
+
+
+func increment_achievement_stat(stat_key: String, amount: int = 1) -> void:
+	if stat_key.is_empty() or amount <= 0:
+		return
+	var next_val := int(achievement_stats.get(stat_key, 0)) + amount
+	achievement_stats[stat_key] = next_val
+	_ach_stats_dirty = true
+	for ach in ACHIEVEMENTS:
+		if str(ach.get("stat_key", "")) == stat_key and next_val >= int(ach.get("target", 1)):
+			unlock_achievement(str(ach["id"]))
+
+
+func record_achievement_set(set_key: String, item: String) -> void:
+	if set_key.is_empty() or item.is_empty():
+		return
+	var arr: Array = achievement_sets.get(set_key, [])
+	if arr.has(item):
+		return
+	arr.append(item)
+	achievement_sets[set_key] = arr
+	var unlocked_any := false
+	for ach in ACHIEVEMENTS:
+		if str(ach.get("set_key", "")) == set_key and arr.size() >= int(ach.get("target", 1)):
+			if unlock_achievement(str(ach["id"])):
+				unlocked_any = true
+	if not unlocked_any:
+		save_campaign_progress()
+
+
 func reset_campaign_progress() -> void:
 	_reset_progress_memory()
 	if current_stage_index >= 0:
@@ -459,6 +565,7 @@ func reset_campaign_progress() -> void:
 func save_campaign_progress() -> void:
 	if not persistence_enabled:
 		return
+	_ach_stats_dirty = false
 	var cfg := ConfigFile.new()
 	cfg.set_value("campaign", "highest_unlocked_stage", highest_unlocked_stage)
 	cfg.set_value("campaign", "cleared_stages", cleared_stages.duplicate())
@@ -469,11 +576,15 @@ func save_campaign_progress() -> void:
 	cfg.set_value("settings", "touch_controls_mode", touch_controls_mode)
 	cfg.set_value("settings", "loadout_weapons", loadout_weapons.duplicate())
 	cfg.set_value("settings", "hud_layout", hud_layout.duplicate(true))
+	cfg.set_value("achievements", "unlocked", unlocked_achievements.duplicate())
+	cfg.set_value("achievements", "stats", achievement_stats.duplicate())
+	cfg.set_value("achievements", "sets", achievement_sets.duplicate(true))
 	cfg.save(save_path)
 
 
 func load_campaign_progress() -> void:
 	_reset_progress_memory()
+	_reset_achievements_memory()
 	if not persistence_enabled or not FileAccess.file_exists(save_path):
 		return
 	var cfg := ConfigFile.new()
@@ -499,6 +610,29 @@ func load_campaign_progress() -> void:
 	if loaded_loadout is Array and loaded_loadout.size() >= 2:
 		loadout_weapons.assign([str(loaded_loadout[0]), str(loaded_loadout[1])])
 	hud_layout = _sanitize_hud_layout(cfg.get_value("settings", "hud_layout", {}))
+	var loaded_ach = cfg.get_value("achievements", "unlocked", {})
+	if loaded_ach is Dictionary:
+		for aid in loaded_ach:
+			var key := str(aid)
+			if not AchievementDataRef.get_by_id(key).is_empty():
+				unlocked_achievements[key] = int(loaded_ach[aid])
+	var loaded_stats = cfg.get_value("achievements", "stats", {})
+	if loaded_stats is Dictionary:
+		for sk in loaded_stats:
+			var key := str(sk)
+			if not key.is_empty():
+				achievement_stats[key] = maxi(0, int(loaded_stats[sk]))
+	var loaded_sets = cfg.get_value("achievements", "sets", {})
+	if loaded_sets is Dictionary:
+		for set_k in loaded_sets:
+			var raw_arr = loaded_sets[set_k]
+			if raw_arr is Array:
+				var clean_arr: Array = []
+				for v in raw_arr:
+					var s := str(v)
+					if not s.is_empty() and not clean_arr.has(s):
+						clean_arr.append(s)
+				achievement_sets[str(set_k)] = clean_arr
 	sanitize_loadout_for_unlocks()
 
 
@@ -550,6 +684,129 @@ func fade_out_menu_bgm(duration: float = 0.35) -> void:
 		if is_instance_valid(_menu_bgm):
 			_menu_bgm.stop()
 	)
+
+
+func _ensure_toast_overlay() -> void:
+	if _toast_layer != null and is_instance_valid(_toast_layer):
+		return
+	_toast_layer = CanvasLayer.new()
+	_toast_layer.name = "AchievementToastLayer"
+	_toast_layer.layer = 127
+	_toast_layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	_toast_layer.visible = false
+	add_child(_toast_layer)
+
+	_toast_sfx = AudioStreamPlayer.new()
+	_toast_sfx.stream = SFX_CLICK
+	_toast_sfx.pitch_scale = 1.25
+	_toast_sfx.bus = "Master"
+	_toast_layer.add_child(_toast_sfx)
+
+	_toast_card = PanelContainer.new()
+	_toast_card.anchor_left = 1.0
+	_toast_card.anchor_right = 1.0
+	_toast_card.anchor_top = 0.0
+	_toast_card.anchor_bottom = 0.0
+	_toast_card.offset_left = -340.0
+	_toast_card.offset_right = -20.0
+	_toast_card.offset_top = 18.0
+	_toast_card.offset_bottom = 94.0
+	_toast_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.078, 0.078, 0.11, 0.95)
+	sb.border_color = Color(0.40, 0.72, 0.65, 0.95)
+	sb.set_border_width_all(2)
+	sb.set_corner_radius_all(8)
+	sb.set_content_margin_all(10)
+	_toast_card.add_theme_stylebox_override("panel", sb)
+	_toast_layer.add_child(_toast_card)
+
+	var hbox := HBoxContainer.new()
+	hbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_theme_constant_override("separation", 10)
+	_toast_card.add_child(hbox)
+
+	_toast_accent = ColorRect.new()
+	_toast_accent.custom_minimum_size = Vector2(5.0, 0.0)
+	_toast_accent.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hbox.add_child(_toast_accent)
+
+	var vbox := VBoxContainer.new()
+	vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	vbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	vbox.add_theme_constant_override("separation", 2)
+	hbox.add_child(vbox)
+
+	var kicker := Label.new()
+	kicker.text = "PENCAPAIAN TERBUKA"
+	kicker.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	kicker.add_theme_font_override("font", UI_FONT_BOLD)
+	kicker.add_theme_font_size_override("font_size", 11)
+	kicker.add_theme_color_override("font_color", Color(0.40, 0.72, 0.65, 1.0))
+	vbox.add_child(kicker)
+
+	_toast_title = Label.new()
+	_toast_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_title.add_theme_font_override("font", UI_FONT_BOLD)
+	_toast_title.add_theme_font_size_override("font_size", 15)
+	_toast_title.add_theme_color_override("font_color", Color(0.95, 0.92, 0.85, 1.0))
+	_toast_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	vbox.add_child(_toast_title)
+
+	_toast_desc = Label.new()
+	_toast_desc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_toast_desc.add_theme_font_override("font", UI_FONT_MEDIUM)
+	_toast_desc.add_theme_font_size_override("font_size", 12)
+	_toast_desc.add_theme_color_override("font_color", Color(0.76, 0.73, 0.67, 1.0))
+	_toast_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_toast_desc)
+
+
+func _queue_achievement_toast(ach: Dictionary) -> void:
+	if not is_inside_tree() or DisplayServer.get_name() == "headless":
+		return
+	_toast_queue.append(ach)
+	if not _toast_active:
+		_show_next_toast()
+
+
+func _show_next_toast() -> void:
+	if _toast_queue.is_empty() or not is_inside_tree():
+		_toast_active = false
+		if is_instance_valid(_toast_layer):
+			_toast_layer.visible = false
+		return
+	_toast_active = true
+	_ensure_toast_overlay()
+	var ach: Dictionary = _toast_queue.pop_front()
+	var col: Color = ach.get("color", Color(0.40, 0.72, 0.65))
+	var safe := get_safe_margins(get_viewport())
+	var s_right := float(safe["right"])
+	var s_top := float(safe["top"])
+	# Pada layar mobile di arena, geser ke bawah sedikit agar tidak menutupi tombol pause/ammo kanan atas
+	var base_top := (76.0 if is_touch_controls_active() else 18.0) + s_top
+	_toast_card.offset_right = -20.0 - s_right
+	_toast_card.offset_left = -340.0 - s_right
+	_toast_card.offset_top = base_top - 16.0
+	_toast_card.offset_bottom = base_top + 66.0
+	_toast_card.modulate.a = 0.0
+	_toast_accent.color = col
+	_toast_title.text = str(ach.get("title", "Pencapaian"))
+	_toast_desc.text = str(ach.get("description", ""))
+	_toast_layer.visible = true
+	if is_instance_valid(_toast_sfx):
+		_toast_sfx.play()
+
+	if _toast_tween != null and _toast_tween.is_valid():
+		_toast_tween.kill()
+	_toast_tween = _toast_layer.create_tween().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS).set_ignore_time_scale(true)
+	_toast_tween.set_parallel(true)
+	_toast_tween.tween_property(_toast_card, "modulate:a", 1.0, 0.24).set_ease(Tween.EASE_OUT)
+	_toast_tween.tween_property(_toast_card, "offset_top", base_top, 0.24).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_toast_tween.tween_property(_toast_card, "offset_bottom", base_top + 82.0, 0.24).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_toast_tween.chain().tween_interval(2.8)
+	_toast_tween.tween_property(_toast_card, "modulate:a", 0.0, 0.30).set_ease(Tween.EASE_IN)
+	_toast_tween.tween_callback(_show_next_toast)
 
 
 func _ensure_transition_overlay() -> void:

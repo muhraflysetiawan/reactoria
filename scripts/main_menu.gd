@@ -7,6 +7,7 @@ const CAMPAIGN_SCENE := "res://scenes/campaign_map.tscn"
 const COMBINE_SCENE := "res://scenes/combine_element.tscn"
 
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
+const AchievementsPanelScript := preload("res://scripts/achievements_panel.gd")
 
 @export var intro_enabled: bool = true
 @export var intro_logo: Texture2D
@@ -17,6 +18,7 @@ const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 @onready var campaign_button: Button = %CampaignButton
 @onready var creative_button: Button = %CreativeButton
 @onready var setting_button: Button = %SettingButton
+@onready var achievements_button: Button = %AchievementsButton
 @onready var credit_button: Button = %CreditsButton
 
 @onready var settings_panel: SettingsPanelScript = %SettingsPanel
@@ -32,6 +34,7 @@ const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 
 var _sfx_hover_player: AudioStreamPlayer
 var _sfx_click_player: AudioStreamPlayer
+var _achievements_panel: AchievementsPanelScript = null
 var _intro_active: bool = false
 var _intro_tween: Tween = null
 var _menu_base_top: float = 0.0
@@ -43,8 +46,13 @@ func _ready() -> void:
 	_sfx_hover_player = sfx[0]
 	_sfx_click_player = sfx[1]
 
-	for btn in [campaign_button, creative_button, setting_button]:
+	for btn in [campaign_button, creative_button, setting_button, achievements_button]:
 		btn.mouse_entered.connect(func(): _sfx_hover_player.play())
+
+	_achievements_panel = AchievementsPanelScript.new()
+	add_child(_achievements_panel)
+	move_child(_achievements_panel, intro_overlay.get_index())
+	_achievements_panel.closed.connect(func(): achievements_button.call_deferred("grab_focus"))
 
 	settings_panel.closed.connect(func(): setting_button.call_deferred("grab_focus"))
 	credits_close_btn.pressed.connect(_close_credits)
@@ -177,6 +185,10 @@ func _on_creative_pressed() -> void:
 func _on_setting_pressed() -> void:
 	_sfx_click_player.play()
 	settings_panel.open()
+
+func _on_achievements_pressed() -> void:
+	_sfx_click_player.play()
+	_achievements_panel.open()
 
 func _on_credit_pressed() -> void:
 	_sfx_click_player.play()

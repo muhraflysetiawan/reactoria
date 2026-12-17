@@ -804,6 +804,80 @@ func _run_all_checks() -> void:
 	root.remove_child(main_hud)
 	main_hud.free()
 	print("VERIFY_CUSTOM_HUD_OK")
+
+	# 10. Achievement catalog, unlock/stat/set tracking, persistence, secret masking & MainMenu modal
+	var ach_script := preload("res://scripts/achievement_data.gd")
+	assert(ach_script.ACHIEVEMENTS.size() == 16, "Expected 16 achievements, got %d" % ach_script.ACHIEVEMENTS.size())
+	var ach_ids := {}
+	for a in ach_script.ACHIEVEMENTS:
+		var aid := str(a.get("id", ""))
+		assert(not aid.is_empty() and not ach_ids.has(aid), "Duplicate or empty achievement id: %s" % aid)
+		ach_ids[aid] = true
+		assert(not str(a.get("title", "")).is_empty() and not str(a.get("description", "")).is_empty(), "Missing title/desc for %s" % aid)
+		assert(int(a.get("target", 0)) >= 1, "Invalid target for %s" % aid)
+	assert(ach_script.are_weapons_synergistic("hcl_gun", "naoh_spear") == true, "HCl + NaOH must be synergistic")
+	assert(ach_script.are_weapons_synergistic("h2o_sword", "h2o_sword") == false, "Same weapon must not be synergistic")
+
+	var gd_a = wd_script.new()
+	gd_a.persistence_enabled = true
+	gd_a.save_path = "user://_verify_ach_tmp.cfg"
+	gd_a.reset_achievements()
+	var unlocked_events: Array[String] = []
+	gd_a.achievement_unlocked.connect(func(ach: Dictionary): unlocked_events.append(str(ach["id"])))
+
+	assert(gd_a.unlock_achievement("nonexistent_id") == false, "Unknown achievement must not unlock")
+	assert(gd_a.unlock_achievement("first_spark") == true, "First unlock returns true")
+	assert(gd_a.unlock_achievement("first_spark") == false, "Duplicate unlock returns false")
+	assert(unlocked_events.size() == 1 and unlocked_events[0] == "first_spark", "Signal emitted exactly once")
+
+	for _p in 5:
+		gd_a.increment_achievement_stat("parries", 1)
+	assert(gd_a.is_achievement_unlocked("iron_parry") == true, "5 parries unlocks iron_parry")
+	for rx_n in ["NETRALISASI!", "UAP TERMAL!", "HIDROLISIS!", "DETONASI!", "GAS KOROSIF!"]:
+		gd_a.record_achievement_set("reaction_types", rx_n)
+	assert(gd_a.is_achievement_unlocked("reaction_scientist") == true, "5 unique reactions unlocks reaction_scientist")
+
+	# Campaign reset must preserve achievements
+	gd_a.reset_campaign_progress()
+	assert(gd_a.is_achievement_unlocked("first_spark") and gd_a.is_achievement_unlocked("iron_parry"), "Campaign reset preserves achievements")
+
+	# Persistence round-trip
+	var gd_a2 = wd_script.new()
+	gd_a2.persistence_enabled = true
+	gd_a2.save_path = "user://_verify_ach_tmp.cfg"
+	gd_a2.load_campaign_progress()
+	assert(gd_a2.is_achievement_unlocked("first_spark") and gd_a2.is_achievement_unlocked("iron_parry") and gd_a2.is_achievement_unlocked("reaction_scientist"), "Persisted achievements loaded")
+	assert(int(gd_a2.achievement_stats.get("parries", 0)) == 5, "Persisted achievement stats loaded")
+	assert((gd_a2.achievement_sets.get("reaction_types", []) as Array).size() == 5, "Persisted achievement sets loaded")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_verify_ach_tmp.cfg"))
+	gd_a.free()
+	gd_a2.free()
+
+	# MainMenu AchievementsButton & AchievementsPanel smoke check (idle off, secret masked, >=44px touch targets)
+	game_data_autoload.reset_achievements()
+	game_data_autoload.has_played_intro = true
+	var mm_ach := (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(mm_ach)
+	var ach_btn := mm_ach.get_node("%AchievementsButton") as Button
+	var ach_panel = mm_ach._achievements_panel
+	assert(ach_btn.custom_minimum_size.y >= 44.0, "AchievementsButton >= 44px")
+	assert(ach_panel != null and ach_panel.visible == false, "AchievementsPanel starts hidden")
+	assert(ach_panel.is_processing() == false and ach_panel.is_processing_input() == false, "Hidden AchievementsPanel disables _process & _input")
+	ach_panel.open()
+	assert(ach_panel.visible == true and ach_panel.is_processing_input() == true, "Opened AchievementsPanel listens for ESC")
+	assert(ach_panel._list_vbox.get_child_count() == 16, "AchievementsPanel lists all 16 achievements")
+	assert(ach_panel._close_btn.custom_minimum_size.y >= 44.0, "AchievementsPanel CloseButton >= 44px")
+	# Last row is secret gravity_test -> must be masked while locked
+	var secret_row: Node = ach_panel._list_vbox.get_child(15)
+	var secret_title: String = (secret_row.get_child(0).get_child(1).get_child(0) as Label).text
+	assert(secret_title.begins_with("???"), "Locked secret achievement must be masked as ???, got: %s" % secret_title)
+	ach_panel.close()
+	ach_panel._sfx_click.stop()
+	assert(ach_panel.visible == false and ach_panel.is_processing_input() == false, "Closed AchievementsPanel restores idle state")
+	root.remove_child(mm_ach)
+	mm_ach.free()
+	print("VERIFY_ACHIEVEMENTS_OK")
+
 	print("VERIFY_ALL_OPTIMIZATIONS_OK")
 	print("VERIFY_CORE_OK")
 	quit(0)

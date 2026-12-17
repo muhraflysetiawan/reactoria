@@ -403,6 +403,7 @@ func _select_candidate(idx: int) -> void:
 		_saved_current_recipe = false
 		selected_match_index = idx
 		matched_weapon = matched_weapons[idx]
+		_record_weapon_alchemy(str(matched_weapon.get("id", "")))
 		_update_display()
 
 
@@ -565,11 +566,23 @@ func _update_element_button_highlights() -> void:
 			btn.modulate = Color(0.9, 0.9, 0.9)
 
 
+func _record_weapon_alchemy(wid: String) -> void:
+	if wid.is_empty():
+		return
+	GameData.record_achievement_set("crafted_weapons", wid)
+	if wid == "c10h8_sword" or wid == "c3h8_hammer":
+		GameData.record_achievement_set("isomers_seen", wid)
+
+
 func _on_save_slot_pressed() -> void:
 	if matched_weapon.is_empty():
 		return
 	_sfx_click.play()
-	_loadout_slots[_editing_slot] = matched_weapon["id"]
+	var wid := str(matched_weapon["id"])
+	_loadout_slots[_editing_slot] = wid
+	_record_weapon_alchemy(wid)
+	if GameData.AchievementDataRef.are_weapons_synergistic(_loadout_slots[0], _loadout_slots[1]):
+		GameData.unlock_achievement("dual_reaction_prep")
 	_saved_current_recipe = true
 	if _editing_slot == 0 and _loadout_slots[1].is_empty():
 		_editing_slot = 1
@@ -618,6 +631,10 @@ func _on_combine_pressed() -> void:
 	if _loadout_slots[0].is_empty():
 		return
 	_sfx_click.play()
+	_record_weapon_alchemy(_loadout_slots[0])
+	_record_weapon_alchemy(_loadout_slots[1])
+	if GameData.AchievementDataRef.are_weapons_synergistic(_loadout_slots[0], _loadout_slots[1]):
+		GameData.unlock_achievement("dual_reaction_prep")
 	GameData.set_loadout(_loadout_slots[0], _loadout_slots[1])
 	var banner_title := "ARENA REACTORIA"
 	var banner_sub := ""

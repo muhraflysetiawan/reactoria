@@ -31,6 +31,7 @@ var _state: OverlayState = OverlayState.PLAYING
 var _total_enemies: int = 0
 var _remaining_enemies: int = 0
 var _elapsed_time: float = 0.0
+var _damage_taken_count: int = 0
 var _player: PlayerController = null
 var _enemies: Array[Node] = []
 var _tracked_enemy: Node = null
@@ -462,6 +463,7 @@ func _on_target_lock_changed(target: Node3D) -> void:
 
 
 func _on_player_damaged(_amount: float) -> void:
+	_damage_taken_count += 1
 	_vignette_color = Color(0.88, 0.22, 0.22, 1.0)
 	_vignette_alpha = 0.34
 	_had_canvas_draw = true
@@ -749,6 +751,12 @@ func _open_pause() -> void:
 
 func _open_victory() -> void:
 	var res := GameData.complete_current_stage(_elapsed_time)
+	if _damage_taken_count == 0 and _total_enemies > 0:
+		GameData.unlock_achievement("untouchable_victor")
+	if _total_enemies >= 5 and _elapsed_time <= 90.0:
+		GameData.unlock_achievement("blitz_alchemist")
+	if GameData._ach_stats_dirty:
+		GameData.save_campaign_progress()
 	var summary := "Seluruh %d Golem dikalahkan dalam %s." % [_total_enemies, GameData.format_time(_elapsed_time)]
 	var actions: Array[Dictionary] = []
 
@@ -796,6 +804,8 @@ func _open_victory() -> void:
 
 
 func _open_defeat() -> void:
+	if GameData._ach_stats_dirty:
+		GameData.save_campaign_progress()
 	var defeated := maxi(0, _total_enemies - _remaining_enemies)
 	var summary := "Golem dikalahkan: %d dari %d  |  Bertahan: %s" % [defeated, _total_enemies, GameData.format_time(_elapsed_time)]
 	if GameData.is_campaign_mode():

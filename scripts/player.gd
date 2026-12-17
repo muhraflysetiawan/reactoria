@@ -1386,6 +1386,7 @@ func _handle_void_fall() -> void:
 		is_reloading = false
 		_reload_timer = 0.0
 		gun_reload_state_changed.emit(false, 0.0)
+	GameData.unlock_achievement("gravity_test")
 	apply_hazard_damage(20.0)
 
 
@@ -1435,8 +1436,9 @@ func _trigger_death() -> void:
 
 func take_damage(amount: float, can_parry: bool = true) -> void:
 	if is_dead or is_dodging:
-		if is_dodging:
+		if is_dodging and not is_dead:
 			_spawn_hit_spark(global_position + Vector3(0, 0.8, 0), Color(0.85, 0.95, 1.0))
+			GameData.increment_achievement_stat("dodge_evades", 1)
 		return
 
 	if is_parrying and can_parry:
@@ -1449,6 +1451,7 @@ func take_damage(amount: float, can_parry: bool = true) -> void:
 		else:
 			GameData.trigger_impact_frame(Color(0.45, 0.98, 0.90), 0.34, 0.08, true, true)
 		GameData.trigger_slow_mo(0.22, 0.42, 0.16)
+		GameData.increment_achievement_stat("parries", 1)
 		parry_succeeded.emit()
 		return
 	is_parrying = false
