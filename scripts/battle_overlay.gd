@@ -33,6 +33,10 @@ var _total_enemies: int = 0
 var _remaining_enemies: int = 0
 var _elapsed_time: float = 0.0
 var _damage_taken_count: int = 0
+var _is_creative_survival: bool = false
+var _creative_kills: int = 0
+var _creative_highest_tier: int = 1
+var _last_timer_sec: int = -1
 var _player: PlayerController = null
 var _enemies: Array[Node] = []
 var _tracked_enemy: Node = null
@@ -100,6 +104,7 @@ func _bind_arena_entities() -> void:
 	if not is_inside_tree():
 		return
 
+	_is_creative_survival = not GameData.is_campaign_mode()
 	var enemies := get_tree().get_nodes_in_group("enemies")
 	_enemies = enemies
 	_total_enemies = enemies.size()
@@ -109,6 +114,12 @@ func _bind_arena_entities() -> void:
 			enemy.died.connect(_on_enemy_died)
 		if enemy.has_signal("hit_taken") and not enemy.hit_taken.is_connected(_on_enemy_hit):
 			enemy.hit_taken.connect(_on_enemy_hit)
+
+	var scene_root := get_tree().current_scene
+	if scene_root == null and get_parent() != null:
+		scene_root = get_parent().get_parent()
+	if scene_root != null and scene_root.has_signal("golem_respawned") and not scene_root.golem_respawned.is_connected(_on_creative_golem_respawned):
+		scene_root.golem_respawned.connect(_on_creative_golem_respawned)
 
 	_player = get_tree().get_first_node_in_group("player") as PlayerController
 	if _player:
@@ -134,8 +145,13 @@ func _process(delta: float) -> void:
 	_ui_last_usec = now_usec
 
 	if _state == OverlayState.PLAYING and not get_tree().paused:
-		if _remaining_enemies > 0:
+		if _is_creative_survival or _remaining_enemies > 0:
 			_elapsed_time += delta
+			if _is_creative_survival:
+				var cur_sec := int(_elapsed_time)
+				if cur_sec != _last_timer_sec:
+					_last_timer_sec = cur_sec
+					_refresh_status_hud()
 		if _recent_target_timer > 0.0:
 			_recent_target_timer = maxf(0.0, _recent_target_timer - ui_dt)
 		if _parry_flash_timer > 0.0:
@@ -482,11 +498,38 @@ func _on_player_parried() -> void:
 	queue_redraw()
 
 
+func _on_creative_golem_respawned(golem: Node3D, _golem_key: String, tier: int) -> void:
+	if not is_instance_valid(golem):
+		return
+	_creative_highest_tier = maxi(_creative_highest_tier, tier)
+	for i in range(_enemies.size() - 1, -1, -1):
+		if not is_instance_valid(_enemies[i]):
+			_enemies.remove_at(i)
+	if not _enemies.has(golem):
+		_enemies.append(golem)
+	if golem.has_signal("died") and not golem.died.is_connected(_on_enemy_died):
+		golem.died.connect(_on_enemy_died)
+	if golem.has_signal("hit_taken") and not golem.hit_taken.is_connected(_on_enemy_hit):
+		golem.hit_taken.connect(_on_enemy_hit)
+	_remaining_enemies += 1
+	_refresh_status_hud()
+
+
 func _on_enemy_died(golem: Node) -> void:
 	if _tracked_enemy == golem:
 		_tracked_enemy = null
 		_refresh_target_panel()
 	_remaining_enemies = maxi(0, _remaining_enemies - 1)
+	if _is_creative_survival:
+		_creative_kills += 1
+		if _player != null and is_instance_valid(_player) and _player.has_method("heal"):
+			var healed := float(_player.heal(_player.max_health * 0.10))
+			if healed >= 1.0 and _player.get_parent() != null:
+				GameData.spawn_floating_text(_player.get_parent(), _player.global_position + Vector3(0.0, 2.3, 0.0), "+%d HP" % roundi(healed), Color(0.4, 0.95, 0.65), 0.95)
+		if _creative_kills == 5 and _elapsed_time <= 90.0:
+			GameData.unlock_achievement("blitz_alchemist")
+		_refresh_status_hud()
+		return
 	_refresh_status_hud()
 	if _remaining_enemies == 0 and _total_enemies > 0 and _state == OverlayState.PLAYING:
 		GameData.trigger_hit_stop(0.075, 0.05)
@@ -643,14 +686,23 @@ func _refresh_status_hud() -> void:
 			weapon_str = "[1%s] %s  [2%s] %s  |  [Q] Tukar" % [
 				m0, w0.get("formula", "?"), m1, w1.get("formula", "?")
 			]
-	var prefix := ""
-	if GameData.is_campaign_mode():
-		var st := GameData.get_current_stage()
-		prefix = "Stage %d: %s  |  " % [int(st["stage_number"]), st["title"]]
 	var pause_suffix := "" if touch_on else "  |  [ESC] Jeda"
-	_set_label_if_changed(status_label, "%s%s  |  Golem: %d/%d%s" % [
-		prefix, weapon_str, _remaining_enemies, _total_enemies, pause_suffix
-	])
+	if _is_creative_survival:
+		var time_str := GameData.format_time(_elapsed_time)
+		if touch_on:
+			_set_label_if_changed(status_label, "%s  |  Kill: %d  |  %s" % [time_str, _creative_kills, weapon_str])
+		else:
+			_set_label_if_changed(status_label, "Bertahan: %s  |  Kalah: %d  |  %s%s" % [
+				time_str, _creative_kills, weapon_str, pause_suffix
+			])
+	else:
+		var prefix := ""
+		if GameData.is_campaign_mode():
+			var st := GameData.get_current_stage()
+			prefix = "Stage %d: %s  |  " % [int(st["stage_number"]), st["title"]]
+		_set_label_if_changed(status_label, "%s%s  |  Golem: %d/%d%s" % [
+			prefix, weapon_str, _remaining_enemies, _total_enemies, pause_suffix
+		])
 	if not touch_on:
 		_refresh_readiness_strip()
 
@@ -736,7 +788,11 @@ func _refresh_readiness_strip() -> void:
 
 
 func _open_pause() -> void:
-	var summary := "Golem tersisa: %d dari %d  |  Waktu: %s" % [_remaining_enemies, _total_enemies, GameData.format_time(_elapsed_time)]
+	var summary := (
+		"Bertahan: %s  |  Golem dikalahkan: %d  |  Tier Tertinggi: Lv.%d" % [GameData.format_time(_elapsed_time), _creative_kills, _creative_highest_tier]
+		if _is_creative_survival
+		else "Golem tersisa: %d dari %d  |  Waktu: %s" % [_remaining_enemies, _total_enemies, GameData.format_time(_elapsed_time)]
+	)
 	if GameData.is_campaign_mode():
 		var st := GameData.get_current_stage()
 		summary = "Stage %d: %s  |  %s" % [int(st["stage_number"]), st["title"], summary]
@@ -829,8 +885,11 @@ func _open_victory() -> void:
 func _open_defeat() -> void:
 	if GameData._ach_stats_dirty:
 		GameData.save_campaign_progress()
-	var defeated := maxi(0, _total_enemies - _remaining_enemies)
+	var defeated := _creative_kills if _is_creative_survival else maxi(0, _total_enemies - _remaining_enemies)
 	var stage_id_d: Variant = GameData.get_current_stage().get("id", null) if GameData.is_campaign_mode() else null
+	var creative_rec: Dictionary = {}
+	if _is_creative_survival:
+		creative_rec = GameData.record_creative_survival(_elapsed_time, _creative_kills, _creative_highest_tier)
 	GameData.report_battle_run({
 		"mode": "campaign" if GameData.is_campaign_mode() else "creative",
 		"stage_id": stage_id_d,
@@ -841,20 +900,28 @@ func _open_defeat() -> void:
 		"total_enemies": _total_enemies,
 	})
 	var summary := "Golem dikalahkan: %d dari %d  |  Bertahan: %s" % [defeated, _total_enemies, GameData.format_time(_elapsed_time)]
-	if GameData.is_campaign_mode():
+	if _is_creative_survival:
+		var rec_tag := " (Rekor Baru!)" if bool(creative_rec.get("is_new_best_time", false)) else ""
+		summary = "Bertahan: %s%s\nGolem dikalahkan: %d  |  Tier Tertinggi: Lv.%d\nRekor Terbaik: %s" % [
+			GameData.format_time(_elapsed_time), rec_tag, _creative_kills, _creative_highest_tier,
+			GameData.format_time(float(creative_rec.get("best_time", _elapsed_time)))
+		]
+	elif GameData.is_campaign_mode():
 		var st := GameData.get_current_stage()
 		summary = "Stage %d: %s\n%s" % [int(st["stage_number"]), st["title"], summary]
+	var actions: Array[Dictionary] = [
+		{"label": "Coba Lagi", "highlight": true, "callback": _retry_arena},
+		{"label": "Ganti Senjata", "highlight": false, "callback": func(): _go_to_scene(COMBINE_SCENE)},
+	]
+	if GameData.is_campaign_mode():
+		actions.append({"label": "Peta Campaign", "highlight": false, "callback": func(): _go_to_scene(CAMPAIGN_MAP_SCENE)})
+	actions.append({"label": "Menu Utama", "highlight": false, "callback": func(): _go_to_scene(MENU_SCENE)})
 	_show_modal(
 		OverlayState.DEFEAT,
-		"Tumbang di Arena",
+		"Akhir Bertahan Hidup" if _is_creative_survival else "Tumbang di Arena",
 		Color(0.88, 0.34, 0.34, 1.0),
 		summary,
-		[
-			{"label": "Coba Lagi", "highlight": true, "callback": _retry_arena},
-			{"label": "Ganti Senjata", "highlight": false, "callback": func(): _go_to_scene(COMBINE_SCENE)},
-			{"label": "Peta Campaign", "highlight": false, "callback": func(): _go_to_scene(CAMPAIGN_MAP_SCENE)},
-			{"label": "Menu Utama", "highlight": false, "callback": func(): _go_to_scene(MENU_SCENE)},
-		]
+		actions
 	)
 
 

@@ -1119,7 +1119,9 @@ func _run_all_checks() -> void:
 	assert(lb_btn != null and lb_btn.custom_minimum_size.y >= 44.0, "LeaderboardButton >= 44px")
 	assert(lb_panel != null and lb_panel.visible == false and lb_panel.is_processing_input() == false, "Hidden LeaderboardPanel disables _input")
 	lb_panel.open(0)
-	assert(lb_panel.visible == true and lb_panel.is_processing_input() == true and lb_panel._stage_option.item_count == game_data_autoload.CAMPAIGN_STAGES.size(), "Opened LeaderboardPanel lists all stages & listens for ESC")
+	assert(lb_panel.visible == true and lb_panel.is_processing_input() == true and lb_panel._stage_option.item_count == game_data_autoload.CAMPAIGN_STAGES.size() + 1, "Opened LeaderboardPanel lists all stages + Creative & listens for ESC")
+	lb_panel._stage_option.select(game_data_autoload.CAMPAIGN_STAGES.size())
+	assert(lb_panel._selected_stage_id() == "creative", "Last leaderboard option maps to creative survival scope")
 	var esc_lb := InputEventKey.new()
 	esc_lb.physical_keycode = KEY_ESCAPE
 	esc_lb.pressed = true
@@ -1146,6 +1148,45 @@ func _run_all_checks() -> void:
 	root.remove_child(mm_lb)
 	mm_lb.free()
 	game_data_autoload.reset_player_profile()
+
+	# Creative Endless Survival scaling, player 200 HP + heal, and best survival persistence
+	var main_script := load("res://scripts/main.gd")
+	var sc0: Dictionary = main_script.get_creative_scales(0)
+	var sc1: Dictionary = main_script.get_creative_scales(1)
+	var sc3: Dictionary = main_script.get_creative_scales(3)
+	assert(int(sc0["tier"]) == 1 and is_equal_approx(float(sc0["hp_scale"]), 1.0) and is_equal_approx(float(sc0["damage_scale"]), 1.0), "Tier 1 creative scale is 1.0x")
+	assert(int(sc1["tier"]) == 2 and float(sc1["hp_scale"]) > float(sc0["hp_scale"]) and float(sc1["damage_scale"]) > float(sc0["damage_scale"]), "Tier 2 HP & Damage scale strictly increases")
+	assert(float(sc3["hp_scale"]) > float(sc1["hp_scale"]) and float(main_script.get_creative_scales(99)["hp_scale"]) <= main_script.CREATIVE_HP_MAX_MULT + 0.001, "Creative HP scale capped safely")
+
+	var player_script := load("res://scripts/player.gd")
+	var p_chk = player_script.new()
+	assert(is_equal_approx(float(p_chk.max_health), 200.0), "Player default max_health restored to 200.0")
+	p_chk.current_health = 150.0
+	var healed_amt: float = p_chk.heal(20.0)
+	assert(is_equal_approx(healed_amt, 20.0) and is_equal_approx(p_chk.current_health, 170.0), "Player heal restores HP cleanly")
+	p_chk.heal(999.0)
+	assert(is_equal_approx(p_chk.current_health, 200.0), "Player heal clamps to max_health")
+	p_chk.free()
+
+	var gd_cr = wd_script.new()
+	gd_cr.persistence_enabled = true
+	gd_cr.online_sync_enabled = false
+	gd_cr.save_path = "user://_verify_creative_tmp.cfg"
+	var cr_r1: Dictionary = gd_cr.record_creative_survival(185.5, 9, 3)
+	assert(bool(cr_r1["is_new_best_time"]) == true and is_equal_approx(float(cr_r1["best_time"]), 185.5), "First creative survival record saved")
+	var cr_r2: Dictionary = gd_cr.record_creative_survival(90.0, 4, 2)
+	assert(bool(cr_r2["is_new_best_time"]) == false and is_equal_approx(float(cr_r2["best_time"]), 185.5), "Shorter run does not overwrite best survival time")
+	var gd_cr2 = wd_script.new()
+	gd_cr2.persistence_enabled = true
+	gd_cr2.online_sync_enabled = false
+	gd_cr2.save_path = "user://_verify_creative_tmp.cfg"
+	gd_cr2.load_campaign_progress()
+	assert(is_equal_approx(gd_cr2.creative_best_time, 185.5) and gd_cr2.creative_best_kills == 9 and gd_cr2.creative_highest_tier == 3, "Creative survival records persist round-trip")
+	var cr_payload: Dictionary = gd_cr2.build_progress_payload("desktop")
+	assert(is_equal_approx(float(cr_payload["creative"]["best_survival_sec"]), 185.5), "Progress payload includes creative survival record")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_verify_creative_tmp.cfg"))
+	gd_cr.free()
+	gd_cr2.free()
 	print("VERIFY_API_OTA_OK")
 
 	print("VERIFY_ALL_OPTIMIZATIONS_OK")

@@ -181,19 +181,22 @@ func _populate_stages() -> void:
 	for st in GameData.CAMPAIGN_STAGES:
 		var lbl := "Stage %d: %s" % [int(st.get("stage_number", 0)), str(st.get("title", ""))]
 		_stage_option.add_item(lbl)
+	_stage_option.add_item("Creative: Bertahan Terlama")
 
 
 func _selected_stage_id() -> String:
 	var idx := _stage_option.selected
 	if idx >= 0 and idx < GameData.CAMPAIGN_STAGES.size():
 		return str(GameData.CAMPAIGN_STAGES[idx].get("id", "stage_1"))
+	if idx == GameData.CAMPAIGN_STAGES.size():
+		return "creative"
 	return "stage_1"
 
 
 func open(initial_stage_index: int = 0) -> void:
 	_sync_card_size()
 	_populate_stages()
-	var clamped_idx := clampi(initial_stage_index, 0, maxi(0, GameData.CAMPAIGN_STAGES.size() - 1))
+	var clamped_idx := clampi(initial_stage_index, 0, maxi(0, _stage_option.item_count - 1))
 	if _stage_option.item_count > 0:
 		_stage_option.select(clamped_idx)
 	visible = true
@@ -276,7 +279,7 @@ func _load_stage_leaderboard(push_local_first: bool) -> void:
 	_sync_btn.disabled = true
 	_clear_rows()
 	_status_label.text = "Mengirim rekor lokal dan memuat papan peringkat..." if push_local_first else "Memuat papan peringkat..."
-	_refresh_my_record_label(float(GameData.stage_best_times.get(stage_id, -1.0)), {})
+	_refresh_my_record_label(GameData._get_local_leaderboard_best(stage_id), {}, stage_id == "creative")
 	_add_message_row("Memuat data...")
 
 	var sync_note := ""
@@ -300,26 +303,28 @@ func _load_stage_leaderboard(push_local_first: bool) -> void:
 	_render_result(res, sync_note)
 
 
-func _refresh_my_record_label(local_best: float, my_entry: Dictionary) -> void:
+func _refresh_my_record_label(local_best: float, my_entry: Dictionary, is_creative: bool = false) -> void:
 	var rank_val := int(my_entry.get("rank", 0))
-	var time_val := float(my_entry.get("best_time_sec", local_best))
+	var time_val := float(my_entry.get("best_survival_sec", my_entry.get("best_time_sec", local_best)))
 	if time_val > 0.0 and rank_val > 0:
 		_my_record_label.text = "Peringkatmu: #%d (%s)" % [rank_val, GameData.format_time(time_val)]
 	elif local_best > 0.0:
-		_my_record_label.text = "Rekor Lokal: %s" % GameData.format_time(local_best)
+		_my_record_label.text = ("Rekor Bertahan: %s" if is_creative else "Rekor Lokal: %s") % GameData.format_time(local_best)
 	else:
 		_my_record_label.text = "Belum ada rekor"
 
 
 func _render_result(res: Dictionary, prefix_note: String) -> void:
 	_clear_rows()
+	var stage_id := str(res.get("stage_id", "stage_1"))
+	var is_creative := stage_id == "creative"
 	var entries: Array = res.get("entries", []) if res.get("entries", null) is Array else []
 	var my_entry: Dictionary = res.get("my_entry", {}) if res.get("my_entry", null) is Dictionary else {}
 	var local_best := float(res.get("local_best_time", -1.0))
 	var is_offline := bool(res.get("offline", false))
 	var cached_at := int(res.get("cached_at", 0))
 
-	_refresh_my_record_label(local_best, my_entry)
+	_refresh_my_record_label(local_best, my_entry, is_creative)
 
 	if is_offline:
 		if not entries.is_empty() and cached_at > 0:
@@ -394,7 +399,10 @@ func _render_result(res: Dictionary, prefix_note: String) -> void:
 		name_col.add_child(name_lbl)
 
 		var title_lbl := Label.new()
-		title_lbl.text = str(item.get("title", GameData.DEFAULT_PROFILE_TITLE))
+		var sub_title := str(item.get("title", GameData.DEFAULT_PROFILE_TITLE))
+		if is_creative and item.has("best_kills"):
+			sub_title = "%s  |  %d Kill  |  Lv.%d" % [sub_title, int(item.get("best_kills", 0)), maxi(1, int(item.get("highest_tier", 1)))]
+		title_lbl.text = sub_title
 		title_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		title_lbl.add_theme_font_override("font", GameData.UI_FONT_MEDIUM)
 		title_lbl.add_theme_font_size_override("font_size", 11)
@@ -402,7 +410,8 @@ func _render_result(res: Dictionary, prefix_note: String) -> void:
 		name_col.add_child(title_lbl)
 
 		var time_lbl := Label.new()
-		time_lbl.text = GameData.format_time(float(item.get("best_time_sec", 0.0)))
+		var row_sec := float(item.get("best_survival_sec", item.get("best_time_sec", 0.0)))
+		time_lbl.text = GameData.format_time(row_sec)
 		time_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		time_lbl.add_theme_font_override("font", GameData.UI_FONT_BOLD)
 		time_lbl.add_theme_font_size_override("font_size", 15)

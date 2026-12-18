@@ -32,7 +32,7 @@ const DEFAULT_PROFILE_TITLES: Array[String] = [
 ]
 const DEFAULT_PROFILE_EMBLEM_ORDER: Array[String] = ["flask", "H", "O", "Mg", "C", "K", "Cl", "Na", "F"]
 const DEFAULT_PLAYER_BASE_STATS: Dictionary = {
-	"max_health": 100.0,
+	"max_health": 200.0,
 	"base_attack_power": 45.0,
 	"attack_reach": 2.0,
 	"walk_speed": 5.0,
@@ -103,6 +103,9 @@ var unlocked_elements: Array[String] = ["H", "O", "Mg", "C"]
 var unlocked_achievements: Dictionary = {}
 var achievement_stats: Dictionary = {}
 var achievement_sets: Dictionary = {}
+var creative_best_time: float = 0.0
+var creative_best_kills: int = 0
+var creative_highest_tier: int = 1
 var player_profile: Dictionary = {}
 var persistence_enabled: bool = true
 var online_sync_enabled: bool = true
@@ -835,6 +838,32 @@ func _reset_profile_memory() -> void:
 	player_profile.clear()
 
 
+func _reset_creative_memory() -> void:
+	creative_best_time = 0.0
+	creative_best_kills = 0
+	creative_highest_tier = 1
+
+
+func record_creative_survival(duration_sec: float, kills: int, highest_tier: int = 1) -> Dictionary:
+	var clean_time := maxf(0.1, duration_sec)
+	var clean_kills := maxi(0, kills)
+	var clean_tier := maxi(1, highest_tier)
+	var is_new_best := clean_time > creative_best_time
+	if is_new_best:
+		creative_best_time = clean_time
+	if clean_kills > creative_best_kills:
+		creative_best_kills = clean_kills
+	if clean_tier > creative_highest_tier:
+		creative_highest_tier = clean_tier
+	save_campaign_progress()
+	return {
+		"is_new_best_time": is_new_best,
+		"best_time": creative_best_time,
+		"best_kills": creative_best_kills,
+		"highest_tier": creative_highest_tier,
+	}
+
+
 static func _generate_profile_id() -> String:
 	var crypto := Crypto.new()
 	var bytes := crypto.generate_random_bytes(8)
@@ -1048,6 +1077,9 @@ func save_campaign_progress() -> void:
 	cfg.set_value("achievements", "unlocked", unlocked_achievements.duplicate())
 	cfg.set_value("achievements", "stats", achievement_stats.duplicate())
 	cfg.set_value("achievements", "sets", achievement_sets.duplicate(true))
+	cfg.set_value("creative", "best_survival_sec", creative_best_time)
+	cfg.set_value("creative", "best_kills", creative_best_kills)
+	cfg.set_value("creative", "highest_tier", creative_highest_tier)
 	if has_player_profile():
 		cfg.set_value("profile", "id", str(player_profile.get("id", "")))
 		cfg.set_value("profile", "name", str(player_profile.get("name", "")))
@@ -1100,6 +1132,11 @@ func build_progress_payload(device_profile: String = "desktop") -> Dictionary:
 			"cleared_stages": cleared_stages.duplicate(),
 			"stage_best_times": stage_best_times.duplicate(),
 			"unlocked_elements": unlocked_elements.duplicate(),
+		},
+		"creative": {
+			"best_survival_sec": creative_best_time,
+			"best_kills": creative_best_kills,
+			"highest_tier": creative_highest_tier,
 		},
 		"loadout": {
 			"slot_0_weapon_id": get_slot_weapon_id(0),
@@ -1163,6 +1200,12 @@ func apply_server_player_state(payload: Dictionary) -> void:
 				if not sym.is_empty() and not next_els.has(sym):
 					next_els.append(sym)
 			unlocked_elements.assign(next_els)
+
+	var crv: Variant = payload.get("creative", null)
+	if crv is Dictionary:
+		creative_best_time = maxf(creative_best_time, maxf(0.0, float(crv.get("best_survival_sec", 0.0))))
+		creative_best_kills = maxi(creative_best_kills, maxi(0, int(crv.get("best_kills", 0))))
+		creative_highest_tier = maxi(creative_highest_tier, maxi(1, int(crv.get("highest_tier", 1))))
 
 	var ld: Variant = payload.get("loadout", null)
 	if ld is Dictionary:
@@ -1330,6 +1373,7 @@ func delete_player_profile(api_node: Node = null) -> Dictionary:
 	_reset_progress_memory()
 	_reset_achievements_memory()
 	_reset_profile_memory()
+	_reset_creative_memory()
 	loadout_weapons.assign(["h2o_sword", ""])
 	active_slot = 0
 	selected_weapon_id = "h2o_sword"
@@ -1398,8 +1442,14 @@ func get_cached_leaderboard(stage_id: String) -> Dictionary:
 	return {}
 
 
+func _get_local_leaderboard_best(stage_id: String) -> float:
+	if stage_id == "creative":
+		return creative_best_time if creative_best_time > 0.0 else -1.0
+	return float(stage_best_times.get(stage_id, -1.0))
+
+
 func get_offline_leaderboard(stage_id: String) -> Dictionary:
-	var local_best := float(stage_best_times.get(stage_id, -1.0))
+	var local_best := _get_local_leaderboard_best(stage_id)
 	var cached := get_cached_leaderboard(stage_id)
 	var cached_entries: Array = cached.get("entries", []) if cached.get("entries", null) is Array else []
 	var cached_me: Dictionary = cached.get("my_entry", {}) if cached.get("my_entry", null) is Dictionary else {}
@@ -1416,7 +1466,7 @@ func get_offline_leaderboard(stage_id: String) -> Dictionary:
 
 
 func fetch_leaderboard(stage_id: String, limit: int = 50, api_node: Node = null) -> Dictionary:
-	var local_best := float(stage_best_times.get(stage_id, -1.0))
+	var local_best := _get_local_leaderboard_best(stage_id)
 	var api := _get_api_client(api_node)
 	if api != null and bool(api.get("online_enabled")) and api.is_inside_tree():
 		var path := "/leaderboards/%s?limit=%d" % [stage_id.uri_encode(), clampi(limit, 1, 100)]
@@ -1445,11 +1495,15 @@ func load_campaign_progress() -> void:
 	_reset_progress_memory()
 	_reset_achievements_memory()
 	_reset_profile_memory()
+	_reset_creative_memory()
 	if not persistence_enabled or not FileAccess.file_exists(save_path):
 		return
 	var cfg := ConfigFile.new()
 	if cfg.load(save_path) != OK:
 		return
+	creative_best_time = maxf(0.0, float(cfg.get_value("creative", "best_survival_sec", 0.0)))
+	creative_best_kills = maxi(0, int(cfg.get_value("creative", "best_kills", 0)))
+	creative_highest_tier = maxi(1, int(cfg.get_value("creative", "highest_tier", 1)))
 	highest_unlocked_stage = clampi(int(cfg.get_value("campaign", "highest_unlocked_stage", 0)), 0, CAMPAIGN_STAGES.size() - 1)
 	var loaded_cleared = cfg.get_value("campaign", "cleared_stages", {})
 	if loaded_cleared is Dictionary:

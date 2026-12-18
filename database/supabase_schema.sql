@@ -246,7 +246,7 @@ CREATE TABLE IF NOT EXISTS profile_emblems (
 
 CREATE TABLE IF NOT EXISTS player_base_stats (
     id                 SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-    max_health         REAL NOT NULL DEFAULT 100.0 CHECK (max_health > 0.0),
+    max_health         REAL NOT NULL DEFAULT 200.0 CHECK (max_health > 0.0),
     base_attack_power  REAL NOT NULL DEFAULT 45.0 CHECK (base_attack_power > 0.0),
     attack_reach       REAL NOT NULL DEFAULT 2.0 CHECK (attack_reach > 0.0),
     walk_speed         REAL NOT NULL DEFAULT 5.0 CHECK (walk_speed > 0.0),
@@ -305,6 +305,18 @@ CREATE TABLE IF NOT EXISTS player_stage_progress (
 CREATE INDEX IF NOT EXISTS idx_stage_leaderboard
     ON player_stage_progress (stage_id, best_time_sec ASC)
     WHERE is_cleared = TRUE AND best_time_sec IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS player_creative_records (
+    player_id          UUID PRIMARY KEY REFERENCES players(id) ON DELETE CASCADE,
+    best_survival_sec  REAL NOT NULL DEFAULT 0.0 CHECK (best_survival_sec >= 0.0),
+    best_kills         INTEGER NOT NULL DEFAULT 0 CHECK (best_kills >= 0),
+    highest_tier       SMALLINT NOT NULL DEFAULT 1 CHECK (highest_tier >= 1),
+    updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_creative_leaderboard
+    ON player_creative_records (best_survival_sec DESC, best_kills DESC, updated_at ASC)
+    WHERE best_survival_sec > 0.0;
 
 CREATE TABLE IF NOT EXISTS player_unlocked_elements (
     player_id       UUID NOT NULL REFERENCES players(id) ON DELETE CASCADE,

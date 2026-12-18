@@ -41,7 +41,7 @@ Response `200 OK`:
   ],
   "config": {
     "player_base_stats": {
-      "max_health": 100.0,
+      "max_health": 200.0,
       "base_attack_power": 45.0,
       "attack_reach": 2.0,
       "walk_speed": 5.0,
@@ -146,6 +146,11 @@ Response `200 OK`:
     "stage_best_times": { "stage_1": 42.5, "stage_2": 58.1 },
     "unlocked_elements": ["H", "O", "Mg", "C", "Na", "Cl"]
   },
+  "creative": {
+    "best_survival_sec": 245.8,
+    "best_kills": 12,
+    "highest_tier": 4
+  },
   "loadout": {
     "slot_0_weapon_id": "hcl_gun",
     "slot_1_weapon_id": "naoh_spear",
@@ -190,6 +195,11 @@ Request:
     "cleared_stages": { "stage_1": true },
     "stage_best_times": { "stage_1": 42.5 },
     "unlocked_elements": ["H", "O", "Mg", "C", "Na"]
+  },
+  "creative": {
+    "best_survival_sec": 245.8,
+    "best_kills": 12,
+    "highest_tier": 4
   },
   "loadout": {
     "slot_0_weapon_id": "h2o_sword",
@@ -243,15 +253,19 @@ Response `200 OK` atau `204 No Content`.
 
 ## 3. Global Leaderboard
 
-### `GET /leaderboards/{stage_id}?limit=50`
-Dipanggil saat pemain membuka **Papan Peringkat** untuk melihat rekor waktu tercepat semua pemain pada `stage_id` (`stage_1` s.d. `stage_6`). Header `Authorization: Bearer <token>` bersifat opsional (jika dikirim, server mengisi `my_entry`).
+### `GET /leaderboards/{scope}?limit=50`
+Dipanggil saat pemain membuka **Papan Peringkat** untuk melihat rekor:
+- **`scope = stage_1` .. `stage_6`** (Campaign): waktu penyelesaian **tercepat** (`best_time_sec ASC, updated_at ASC`, memakai `player_stage_progress` + `idx_stage_leaderboard`).
+- **`scope = creative`** (Creative Endless Survival): waktu bertahan **paling lama** (`best_survival_sec DESC, best_kills DESC, updated_at ASC`, memakai `player_creative_records` + `idx_creative_leaderboard`).
+
+Header `Authorization: Bearer <token>` bersifat opsional (jika dikirim, server mengisi `my_entry`).
 
 Aturan keamanan server-side (Laravel):
-- Query `player_stage_progress` JOIN `players` dengan filter `is_cleared = TRUE`, `best_time_sec IS NOT NULL`, dan `players.status = 'active'`, diurutkan `best_time_sec ASC, updated_at ASC` (menggunakan index `idx_stage_leaderboard`).
-- Saat menerima `PUT /players/{id}/progress` atau `POST /players/{id}/battle-runs`, pertahankan nilai `LEAST(best_time_sec, new_time)` dan tolak waktu di bawah batas wajar stage.
-- **Jangan pernah** menyertakan kolom `device_id` di respons JSON leaderboard.
+- Selalu filter `players.status = 'active'` dan **jangan pernah** menyertakan kolom `device_id` di respons JSON leaderboard.
+- Campaign: pertahankan `LEAST(best_time_sec, new_time)` dan tolak waktu di bawah batas wajar stage.
+- Creative: pertahankan `GREATEST(best_survival_sec, new_sec)`, `GREATEST(best_kills, new_kills)`, dan `GREATEST(highest_tier, new_tier)`.
 
-Response `200 OK`:
+Response `200 OK` (Campaign `stage_1`):
 ```json
 {
   "stage_id": "stage_1",
@@ -269,6 +283,32 @@ Response `200 OK`:
   "my_entry": {
     "rank": 12,
     "best_time_sec": 42.5
+  }
+}
+```
+
+Response `200 OK` (Creative Survival `creative`):
+```json
+{
+  "stage_id": "creative",
+  "updated_at": 1766062000,
+  "entries": [
+    {
+      "rank": 1,
+      "player_id": "550e8400-e29b-41d4-a716-446655440000",
+      "display_name": "Aria",
+      "emblem_id": "Cl",
+      "title": "Pemburu Golem",
+      "best_survival_sec": 412.6,
+      "best_kills": 19,
+      "highest_tier": 5
+    }
+  ],
+  "my_entry": {
+    "rank": 3,
+    "best_survival_sec": 245.8,
+    "best_kills": 12,
+    "highest_tier": 4
   }
 }
 ```

@@ -40,7 +40,7 @@ const SURFACE_CHECK_INTERVAL: float = 0.18
 			spring_arm.position = shoulder_offset
 
 @export_group("Combat")
-@export var max_health: float = 10000.0
+@export var max_health: float = 200.0
 @export var base_attack_power: float = 45.0
 @export var attack_reach: float = 2.0
 
@@ -1484,6 +1484,18 @@ func take_damage(amount: float, can_parry: bool = true) -> void:
 		_trigger_death()
 	else:
 		_play_hit_reaction(amount)
+
+
+func heal(amount: float) -> float:
+	if is_dead or amount <= 0.0:
+		return 0.0
+	var prev_hp := current_health
+	current_health = minf(max_health, current_health + amount)
+	var gained := current_health - prev_hp
+	if gained > 0.001:
+		health_changed.emit(current_health, max_health)
+		_update_heartbeat_audio()
+	return gained
 
 
 func _play_hit_reaction(amount: float) -> void:

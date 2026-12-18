@@ -26,7 +26,7 @@ flowchart LR
 
 | File | Fungsi |
 | :--- | :--- |
-| [database/supabase_schema.sql](../database/supabase_schema.sql) | Skema lengkap 31 tabel PostgreSQL + constraint keamanan + hardening RLS/grants + bucket Storage `reactoria-assets` + covering index FK. |
+| [database/supabase_schema.sql](../database/supabase_schema.sql) | Skema lengkap 32 tabel PostgreSQL + constraint keamanan + hardening RLS/grants + bucket Storage `reactoria-assets` + covering index FK & Leaderboard Creative. |
 | [docs/api_contract.md](./api_contract.md) | Spesifikasi persis JSON Request & Response seluruh endpoint `/api/v1/*`. |
 | [config/backend.cfg](../config/backend.cfg) | Konfigurasi URL API & timeout yang dibaca Godot saat startup. |
 | [scripts/api_client.gd](../scripts/api_client.gd) | Klien HTTP Godot, manajemen Auto-Session (`user://session.cfg`), & antrean offline (`user://sync_queue.json`). |
@@ -77,11 +77,11 @@ Lihat detail payload lengkap pada [docs/api_contract.md](./api_contract.md). Ber
 | `POST /api/v1/players` | Publik | **Auto-Session**: terima `device_id`, `display_name` (2-20 karakter), `emblem_id`, `title`. Simpan `device_id` sebagai hash (mis. `hash_hmac('sha256', $deviceId, config('app.key'))`). Cari/buat baris di `players`, lalu terbitkan Bearer token via **Laravel Sanctum** (`$player->createToken('godot-client')->plainTextToken`). |
 | `GET /api/v1/players/{id}` | Sanctum | Verifikasi `$request->user()->id === $id` dan `status === 'active'`. Kembalikan state lengkap: `player`, `campaign`, `loadout`, `achievements`, `settings`. **Jangan kembalikan `device_id`**. |
 | `PATCH /api/v1/players/{id}` | Sanctum | Verifikasi kepemilikan. Validasi `display_name` (2-20 karakter), `emblem_id` (ada di `profile_emblems`), `title` (ada di `profile_titles`). Update `players`. |
-| `PUT /api/v1/players/{id}/progress` | Sanctum | Verifikasi kepemilikan. Dalam satu `DB::transaction`, upsert `player_campaign_progress`, `player_stage_progress` (jaga rekor dengan `LEAST(best_time_sec, :new_time)`), `player_unlocked_elements`, `player_loadouts`, `player_achievements`, `player_achievement_stats`, `player_achievement_sets`, `player_settings`, dan `player_hud_items`. |
+| `PUT /api/v1/players/{id}/progress` | Sanctum | Verifikasi kepemilikan. Dalam satu `DB::transaction`, upsert `player_campaign_progress`, `player_stage_progress` (`LEAST(best_time_sec, :new_time)`), `player_creative_records` (`GREATEST(best_survival_sec, :new_sec)`, `GREATEST(best_kills, ...)`, `GREATEST(highest_tier, ...)`), `player_unlocked_elements`, `player_loadouts`, `player_achievements`, `player_achievement_stats`, `player_achievement_sets`, `player_settings`, dan `player_hud_items`. |
 | `POST /api/v1/players/{id}/battle-runs` | Sanctum | Verifikasi kepemilikan. Insert ke `battle_runs`. Jika `result === 'victory'` dan `mode === 'campaign'`, validasi `duration_sec` wajar lalu perbarui `player_stage_progress.best_time_sec` bila lebih cepat. |
 | `DELETE /api/v1/players/{id}/progress` | Sanctum | Reset progres campaign pemain (`highest_unlocked_stage = 0`, hapus `player_stage_progress`, reset `player_unlocked_elements` ke starter `H, O, Mg, C`). Pertahankan `players` dan `player_achievements`. |
 | `DELETE /api/v1/players/{id}` | Sanctum | Verifikasi kepemilikan. **Cabut seluruh token Sanctum terlebih dahulu** (`$player->tokens()->delete()`), lalu hapus baris di `players` (tabel anak otomatis terhapus via `ON DELETE CASCADE`). |
-| `GET /api/v1/leaderboards/{stage_id}?limit=50` | Publik (opsional Sanctum) | Query `player_stage_progress` JOIN `players` (`is_cleared = TRUE`, `best_time_sec IS NOT NULL`, `players.status = 'active'`), `ORDER BY best_time_sec ASC, updated_at ASC LIMIT :limit`. Jika Bearer token dikirim, isi juga `my_entry` (`rank`, `best_time_sec`). **Jangan sertakan `device_id`**. |
+| `GET /api/v1/leaderboards/{scope}?limit=50` | Publik (opsional Sanctum) | Untuk `stage_1`..`stage_6`: query `player_stage_progress` JOIN `players` (`best_time_sec ASC`). Untuk `creative`: query `player_creative_records` JOIN `players` (`best_survival_sec DESC, best_kills DESC`). Filter `players.status = 'active'`, isi `my_entry` jika ada Bearer token, **jangan sertakan `device_id`**. |
 
 ### Catatan Keamanan Penting di Controller Laravel
 1. **Ownership Check (BOLA/IDOR)**: Di semua route `/players/{id}/*`, selalu pastikan ID pada URL cocok dengan `$request->user()->id`.
