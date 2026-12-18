@@ -260,12 +260,13 @@ CREATE TABLE IF NOT EXISTS player_base_stats (
 );
 
 CREATE TABLE IF NOT EXISTS app_settings (
-    id                   SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
-    maintenance_mode     BOOLEAN NOT NULL DEFAULT FALSE,
-    maintenance_message  TEXT,
-    min_client_version   VARCHAR(24) NOT NULL DEFAULT '1.0.0',
-    announcement_text    TEXT,
-    updated_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    id                      SMALLINT PRIMARY KEY DEFAULT 1 CHECK (id = 1),
+    maintenance_mode        BOOLEAN NOT NULL DEFAULT FALSE,
+    maintenance_message     TEXT,
+    min_client_version      VARCHAR(24) NOT NULL DEFAULT '1.0.0',
+    announcement_text       TEXT,
+    admin_access_code_hash  VARCHAR(255),
+    updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- =========================================================

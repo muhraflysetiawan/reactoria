@@ -14,7 +14,7 @@ const MAX_QUEUE_SIZE: int = 50
 var online_enabled: bool = true
 var api_base_url: String = "http://127.0.0.1:8000/api/v1"
 var client_version: String = "1.0.0"
-var request_timeout_sec: float = 6.0
+var request_timeout_sec: float = 20.0
 var asset_download_timeout_sec: float = 30.0
 
 var session_path: String = DEFAULT_SESSION_PATH
@@ -189,7 +189,10 @@ func request_json(method_name: String, path: String, body: Variant = null, timeo
 	if result_code != HTTPRequest.RESULT_SUCCESS:
 		last_online_ok = false
 		sync_status_changed.emit(_sync_queue.size(), false)
-		return {"ok": false, "status": status_code, "data": null, "error": "network_result_%d" % result_code}
+		var net_err := "network_result_%d" % result_code
+		if DisplayServer.get_name() != "headless":
+			push_warning("[ApiClient] %s %s failed: %s (timeout=%.1fs)" % [method_name.to_upper(), path, net_err, http.timeout])
+		return {"ok": false, "status": status_code, "data": null, "error": net_err}
 
 	var text := resp_body.get_string_from_utf8()
 	var parsed: Variant = null
@@ -207,6 +210,8 @@ func request_json(method_name: String, path: String, body: Variant = null, timeo
 			err_msg = str(parsed["message"])
 		else:
 			err_msg = "http_%d" % status_code
+		if DisplayServer.get_name() != "headless":
+			push_warning("[ApiClient] %s %s HTTP %d: %s" % [method_name.to_upper(), path, status_code, err_msg])
 	return {"ok": ok, "status": status_code, "data": parsed, "error": err_msg}
 
 

@@ -113,6 +113,8 @@ var save_path: String = SAVE_PATH
 var leaderboard_cache_path: String = "user://leaderboard_cache.json"
 var _suppress_remote_sync: bool = false
 var _sync_debounce_queued: bool = false
+var _session_register_in_flight: bool = false
+var _local_ahead_after_pull: bool = false
 
 var has_played_intro: bool = false
 var _is_transitioning: bool = false
@@ -1113,7 +1115,7 @@ func _schedule_progress_sync() -> void:
 	if _sync_debounce_queued or not has_player_profile():
 		return
 	var api := _get_api_client()
-	if api == null or not api.has_session():
+	if api == null or not bool(api.get("online_enabled")):
 		return
 	_sync_debounce_queued = true
 	call_deferred("_flush_debounced_progress_sync")
@@ -1140,7 +1142,7 @@ func build_progress_payload(device_profile: String = "desktop") -> Dictionary:
 		},
 		"loadout": {
 			"slot_0_weapon_id": get_slot_weapon_id(0),
-			"slot_1_weapon_id": get_slot_weapon_id(1),
+			"slot_1_weapon_id": get_slot_weapon_id(1) if not get_slot_weapon_id(1).is_empty() else null,
 			"active_slot": active_slot,
 		},
 		"achievements": {
@@ -1162,6 +1164,7 @@ func apply_server_player_state(payload: Dictionary) -> void:
 	if payload.is_empty():
 		return
 	_suppress_remote_sync = true
+	var local_ahead := false
 
 	var p_data: Variant = payload.get("player", null)
 	if p_data is Dictionary:
@@ -1185,27 +1188,65 @@ func apply_server_player_state(payload: Dictionary) -> void:
 
 	var camp: Variant = payload.get("campaign", null)
 	if camp is Dictionary:
-		highest_unlocked_stage = clampi(int(camp.get("highest_unlocked_stage", highest_unlocked_stage)), 0, maxi(0, CAMPAIGN_STAGES.size() - 1))
+		var srv_highest := clampi(int(camp.get("highest_unlocked_stage", 0)), 0, maxi(0, CAMPAIGN_STAGES.size() - 1))
+		if highest_unlocked_stage > srv_highest:
+			local_ahead = true
+		highest_unlocked_stage = maxi(highest_unlocked_stage, srv_highest)
+
 		if camp.get("cleared_stages", null) is Dictionary:
-			cleared_stages = (camp["cleared_stages"] as Dictionary).duplicate()
+			var srv_cleared: Dictionary = camp["cleared_stages"]
+			for sid in cleared_stages:
+				if bool(cleared_stages[sid]) and not bool(srv_cleared.get(sid, false)):
+					local_ahead = true
+			for sid in srv_cleared:
+				if bool(srv_cleared[sid]):
+					cleared_stages[str(sid)] = true
+
 		if camp.get("stage_best_times", null) is Dictionary:
-			stage_best_times = (camp["stage_best_times"] as Dictionary).duplicate()
+			var srv_times: Dictionary = camp["stage_best_times"]
+			for sid in stage_best_times:
+				var loc_t := float(stage_best_times[sid])
+				if loc_t > 0.0 and (not srv_times.has(sid) or loc_t + 0.05 < float(srv_times[sid])):
+					local_ahead = true
+			for sid in srv_times:
+				var st_key := str(sid)
+				var srv_t := float(srv_times[sid])
+				if srv_t <= 0.0:
+					continue
+				if not stage_best_times.has(st_key) or srv_t < float(stage_best_times[st_key]):
+					stage_best_times[st_key] = srv_t
+
 		if camp.get("unlocked_elements", null) is Array:
+			var srv_el_set := {}
 			var next_els: Array[String] = []
 			for el in STARTER_ELEMENTS:
 				if not next_els.has(el):
 					next_els.append(el)
 			for el in camp["unlocked_elements"]:
 				var sym := str(el).strip_edges()
-				if not sym.is_empty() and not next_els.has(sym):
-					next_els.append(sym)
+				if not sym.is_empty():
+					srv_el_set[sym] = true
+					if not next_els.has(sym):
+						next_els.append(sym)
+			for el in unlocked_elements:
+				var sym := str(el).strip_edges()
+				if not sym.is_empty():
+					if not srv_el_set.has(sym):
+						local_ahead = true
+					if not next_els.has(sym):
+						next_els.append(sym)
 			unlocked_elements.assign(next_els)
 
 	var crv: Variant = payload.get("creative", null)
 	if crv is Dictionary:
-		creative_best_time = maxf(creative_best_time, maxf(0.0, float(crv.get("best_survival_sec", 0.0))))
-		creative_best_kills = maxi(creative_best_kills, maxi(0, int(crv.get("best_kills", 0))))
-		creative_highest_tier = maxi(creative_highest_tier, maxi(1, int(crv.get("highest_tier", 1))))
+		var srv_crv_time := maxf(0.0, float(crv.get("best_survival_sec", 0.0)))
+		var srv_crv_kills := maxi(0, int(crv.get("best_kills", 0)))
+		var srv_crv_tier := maxi(1, int(crv.get("highest_tier", 1)))
+		if creative_best_time > srv_crv_time + 0.05 or creative_best_kills > srv_crv_kills or creative_highest_tier > srv_crv_tier:
+			local_ahead = true
+		creative_best_time = maxf(creative_best_time, srv_crv_time)
+		creative_best_kills = maxi(creative_best_kills, srv_crv_kills)
+		creative_highest_tier = maxi(creative_highest_tier, srv_crv_tier)
 
 	var ld: Variant = payload.get("loadout", null)
 	if ld is Dictionary:
@@ -1221,26 +1262,53 @@ func apply_server_player_state(payload: Dictionary) -> void:
 	var ach: Variant = payload.get("achievements", null)
 	if ach is Dictionary:
 		if ach.get("unlocked", null) is Dictionary:
-			unlocked_achievements.clear()
-			for aid in ach["unlocked"]:
+			var srv_ach: Dictionary = ach["unlocked"]
+			for aid in unlocked_achievements:
+				if not srv_ach.has(aid):
+					local_ahead = true
+			for aid in srv_ach:
 				var key := str(aid)
-				if not get_achievement_by_id(key).is_empty():
-					unlocked_achievements[key] = int(ach["unlocked"][aid])
+				if get_achievement_by_id(key).is_empty():
+					continue
+				var srv_ts := int(srv_ach[aid])
+				if not unlocked_achievements.has(key):
+					unlocked_achievements[key] = srv_ts
+				elif srv_ts > 0 and (int(unlocked_achievements[key]) <= 0 or srv_ts < int(unlocked_achievements[key])):
+					unlocked_achievements[key] = srv_ts
+
 		if ach.get("stats", null) is Dictionary:
-			achievement_stats.clear()
-			for sk in ach["stats"]:
-				achievement_stats[str(sk)] = maxi(0, int(ach["stats"][sk]))
+			var srv_stats: Dictionary = ach["stats"]
+			for sk in achievement_stats:
+				if int(achievement_stats[sk]) > int(srv_stats.get(sk, 0)):
+					local_ahead = true
+			for sk in srv_stats:
+				var key := str(sk)
+				achievement_stats[key] = maxi(int(achievement_stats.get(key, 0)), maxi(0, int(srv_stats[sk])))
+
 		if ach.get("sets", null) is Dictionary:
-			achievement_sets.clear()
-			for set_k in ach["sets"]:
-				var arr = ach["sets"][set_k]
+			var srv_sets: Dictionary = ach["sets"]
+			for set_k in achievement_sets:
+				var loc_arr = achievement_sets[set_k]
+				var srv_arr = srv_sets.get(set_k, [])
+				if loc_arr is Array:
+					for v in loc_arr:
+						if not (srv_arr is Array) or not srv_arr.has(v):
+							local_ahead = true
+			for set_k in srv_sets:
+				var arr = srv_sets[set_k]
 				if arr is Array:
-					var clean_arr: Array = []
+					var merged: Array = []
+					var existing_arr = achievement_sets.get(str(set_k), [])
+					if existing_arr is Array:
+						for ev in existing_arr:
+							var es := str(ev)
+							if not es.is_empty() and not merged.has(es):
+								merged.append(es)
 					for v in arr:
 						var s := str(v)
-						if not s.is_empty() and not clean_arr.has(s):
-							clean_arr.append(s)
-					achievement_sets[str(set_k)] = clean_arr
+						if not s.is_empty() and not merged.has(s):
+							merged.append(s)
+					achievement_sets[str(set_k)] = merged
 
 	var stg: Variant = payload.get("settings", null)
 	if stg is Dictionary:
@@ -1251,8 +1319,11 @@ func apply_server_player_state(payload: Dictionary) -> void:
 		if stg.has("touch_controls_mode"):
 			touch_controls_mode = clampi(int(stg["touch_controls_mode"]), TouchMode.AUTO, TouchMode.OFF)
 		if stg.has("hud_layout"):
-			hud_layout = _sanitize_hud_layout(stg["hud_layout"])
+			var srv_hud := _sanitize_hud_layout(stg["hud_layout"])
+			if not srv_hud.is_empty():
+				hud_layout = srv_hud
 
+	_local_ahead_after_pull = local_ahead
 	sanitize_loadout_for_unlocks()
 	save_campaign_progress()
 	_suppress_remote_sync = false
@@ -1266,6 +1337,9 @@ func sync_player_from_server(api_node: Node = null) -> Dictionary:
 	var res: Dictionary = await api.get_json("/players/%s" % str(api.get("player_id")).uri_encode())
 	if bool(res.get("ok", false)) and res.get("data", null) is Dictionary:
 		apply_server_player_state(res["data"])
+		if _local_ahead_after_pull:
+			_local_ahead_after_pull = false
+			await sync_progress_to_server(api)
 	return res
 
 
@@ -1275,6 +1349,9 @@ func sync_profile_to_server(is_create: bool = false, api_node: Node = null) -> D
 		return {"ok": false, "error": "no_profile_or_api"}
 
 	if is_create or not api.has_session():
+		if _session_register_in_flight:
+			return {"ok": false, "status": 0, "error": "register_in_flight"}
+		_session_register_in_flight = true
 		var create_body := {
 			"device_id": api.ensure_device_id(),
 			"display_name": get_player_name(),
@@ -1282,6 +1359,7 @@ func sync_profile_to_server(is_create: bool = false, api_node: Node = null) -> D
 			"title": get_player_title(),
 		}
 		var res: Dictionary = await api.post_json("/players", create_body)
+		_session_register_in_flight = false
 		if bool(res.get("ok", false)) and res.get("data", null) is Dictionary:
 			var data: Dictionary = res["data"]
 			var tok := str(data.get("access_token", ""))
@@ -1311,7 +1389,11 @@ func sync_profile_to_server(is_create: bool = false, api_node: Node = null) -> D
 
 func sync_progress_to_server(api_node: Node = null) -> Dictionary:
 	var api := _get_api_client(api_node)
-	if api == null or not api.has_session():
+	if api == null:
+		return {"ok": false, "error": "no_api"}
+	if not api.has_session():
+		if has_player_profile() and bool(api.get("online_enabled")):
+			return await ensure_session_and_sync(api)
 		return {"ok": false, "error": "no_session"}
 	var pid_str := str(api.get("player_id"))
 	var path := "/players/%s/progress" % pid_str.uri_encode()
@@ -1324,8 +1406,13 @@ func sync_progress_to_server(api_node: Node = null) -> Dictionary:
 
 func report_battle_run(run_data: Dictionary, api_node: Node = null) -> Dictionary:
 	var api := _get_api_client(api_node)
-	if api == null or not api.has_session():
-		return {"ok": false, "error": "no_session"}
+	if api == null:
+		return {"ok": false, "error": "no_api"}
+	if not api.has_session():
+		if has_player_profile() and bool(api.get("online_enabled")):
+			await ensure_session_and_sync(api)
+		if not api.has_session():
+			return {"ok": false, "error": "no_session"}
 	var pid_str := str(api.get("player_id"))
 	var path := "/players/%s/battle-runs" % pid_str.uri_encode()
 	var body := {

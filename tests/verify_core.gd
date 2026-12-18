@@ -1090,6 +1090,20 @@ func _run_all_checks() -> void:
 	assert(gd_rc.get_player_name() == "Nova" and gd_rc.highest_unlocked_stage == 3 and gd_rc.unlocked_elements.has("Na"), "Server player state applied")
 	var payload_out: Dictionary = gd_rc.build_progress_payload("mobile")
 	assert(payload_out["settings"]["device_profile"] == "mobile" and payload_out["loadout"]["slot_1_weapon_id"] == "naoh_spear", "Progress payload serializes cleanly")
+
+	# Non-destructive merge: local unsynced achievements/stages must survive empty server pull & mark backfill needed
+	gd_rc.unlocked_achievements["iron_parry"] = 1700000100
+	gd_rc.cleared_stages["stage_2"] = true
+	gd_rc.apply_server_player_state({
+		"campaign": {"highest_unlocked_stage": 1, "cleared_stages": {"stage_1": true}, "stage_best_times": {"stage_1": 35.0}, "unlocked_elements": ["H", "O", "Mg", "C"]},
+		"achievements": {"unlocked": {"first_spark": 1700000000}, "stats": {"reactions": 2}, "sets": {"crafted_weapons": ["h2o_sword"]}},
+	})
+	assert(gd_rc.is_achievement_unlocked("iron_parry") and gd_rc.is_achievement_unlocked("first_spark"), "Non-destructive merge preserves local & server achievements")
+	assert(bool(gd_rc.cleared_stages.get("stage_2", false)) and gd_rc.highest_unlocked_stage == 3, "Non-destructive merge preserves higher local campaign progress")
+	assert(is_equal_approx(float(gd_rc.stage_best_times.get("stage_1", 99.0)), 31.5), "Non-destructive merge keeps faster local stage best time")
+	assert(gd_rc._local_ahead_after_pull == true, "Flags backfill sync when local is ahead of server")
+	gd_rc.set_loadout("h2o_sword", "")
+	assert(gd_rc.build_progress_payload("desktop")["loadout"]["slot_1_weapon_id"] == null, "Empty slot_1 serializes as null")
 	gd_rc.reset_remote_config()
 	gd_rc.free()
 

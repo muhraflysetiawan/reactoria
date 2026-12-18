@@ -87,8 +87,11 @@ func _run_boot_sequence() -> void:
 			GameData.apply_remote_config(cfg_data)
 
 		if bool(res.get("offline", false)):
+			var err_txt := str(res.get("error", "")).strip_edges()
 			status_label.text = "Mode Offline"
-			detail_label.text = "Memuat data dan aset dari cache lokal..."
+			detail_label.text = "Memuat data dan aset dari cache lokal..." if err_txt.is_empty() else ("Server tidak merespons (%s), memuat cache lokal..." % err_txt)
+			if not err_txt.is_empty() and DisplayServer.get_name() != "headless":
+				push_warning("[BootUpdater] Bootstrap offline fallback: %s" % err_txt)
 			progress_bar.value = 85.0
 		else:
 			var updated := int(res.get("updated_count", 0))
