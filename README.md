@@ -8,6 +8,7 @@ Game **3D Action-Alchemy Arena** yang dibuat dengan **Godot Engine 4.7** (Mobile
 - `scripts/` — Logika gameplay: `player.gd`, `golem_enemy.gd`, `weapon_data.gd` (`GameData` autoload), `combine_element.gd`, `campaign_map.gd`, `battle_overlay.gd`, `sword.gd`, `arrow_projectile.gd`, dan `element_data.gd`.
 - `shaders/` — Shader transisi scene, bingkai tombol menu, dan HP bar miring.
 - `assets/` — Model 3D (`.glb`/`.obj`), UI, font `Cinzel`, serta audio SFX/BGM.
+- `config/`, `database/`, `docs/` — Konfigurasi backend (`backend.cfg`), skema PostgreSQL Supabase (`supabase_schema.sql`), kontrak REST API (`api_contract.md`), dan panduan integrasi Website Admin Panel Laravel (`web_integration_guide.md`).
 - `tests/` — Pemeriksaan otomatis logika inti (`verify_core.gd`).
 
 ## Kontrol Arena
