@@ -113,6 +113,7 @@ var is_bow_equipped: bool = false
 var is_gun_equipped: bool = false
 var gun_ammo: int = 10
 const GUN_MAX_AMMO: int = 10
+var gun_max_ammo: int = GUN_MAX_AMMO
 var is_reloading: bool = false
 
 var gravity: float = 15.0
@@ -210,9 +211,26 @@ const SFX_HEART_BEAT := preload("res://assets/audio/player/heart-beat.mp3")
 var heartbeat_player: AudioStreamPlayer = null
 
 
+func _apply_remote_player_stats() -> void:
+	var stats: Dictionary = GameData.get_player_base_stats()
+	if not bool(stats.get("_remote_applied", false)):
+		return
+	for prop: String in [
+		"max_health", "base_attack_power", "attack_reach",
+		"walk_speed", "sprint_speed", "jump_velocity",
+		"dodge_speed", "dodge_duration", "dodge_cooldown",
+	]:
+		if stats.has(prop) and prop in self:
+			set(prop, float(stats[prop]))
+	if stats.has("gun_max_ammo"):
+		gun_max_ammo = maxi(1, int(stats["gun_max_ammo"]))
+		gun_ammo = gun_max_ammo
+
+
 func _ready() -> void:
 	set_process(false)
 	add_to_group("player")
+	_apply_remote_player_stats()
 	spawn_position = global_position
 	current_health = max_health
 	health_changed.emit(current_health, max_health)
@@ -436,7 +454,7 @@ func _setup_sword_weapon() -> void:
 
 	_update_crosshair_visibility()
 	weapon_equipped_changed.emit(weapon_data, is_gun_equipped)
-	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+	gun_ammo_changed.emit(gun_ammo, gun_max_ammo)
 	gun_reload_state_changed.emit(false, 0.0)
 
 
@@ -1096,7 +1114,7 @@ func perform_gun_attack(is_charged: bool = false) -> void:
 	attack_timer = float(shot["dur"])
 	attack_cooldown_timer = float(shot["cd"])
 	gun_ammo = maxi(0, gun_ammo - 1)
-	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+	gun_ammo_changed.emit(gun_ammo, gun_max_ammo)
 
 	if visuals:
 		var aim_dir: Vector3 = _get_aim_direction(global_position)
@@ -1120,7 +1138,7 @@ func perform_gun_attack(is_charged: bool = false) -> void:
 
 
 func perform_gun_reload() -> void:
-	if not is_gun_equipped or is_reloading or is_attacking or is_dodging or is_hit or is_parrying or is_dead or gun_ammo >= GUN_MAX_AMMO:
+	if not is_gun_equipped or is_reloading or is_attacking or is_dodging or is_hit or is_parrying or is_dead or gun_ammo >= gun_max_ammo:
 		return
 	var weapon_data: Dictionary = GameData.get_weapon_data()
 	_auto_reload_queued = false
@@ -1145,9 +1163,9 @@ func _finish_gun_reload() -> void:
 	_reload_timer = 0.0
 	if not is_inside_tree() or is_dead or not is_reloading:
 		return
-	gun_ammo = GUN_MAX_AMMO
+	gun_ammo = gun_max_ammo
 	is_reloading = false
-	gun_ammo_changed.emit(gun_ammo, GUN_MAX_AMMO)
+	gun_ammo_changed.emit(gun_ammo, gun_max_ammo)
 	gun_reload_state_changed.emit(false, 0.0)
 
 
@@ -1593,7 +1611,7 @@ func get_hud_state() -> Dictionary:
 		"is_aiming": is_aiming,
 		"is_reloading": is_reloading,
 		"gun_ammo": gun_ammo,
-		"gun_max_ammo": GUN_MAX_AMMO,
+		"gun_max_ammo": gun_max_ammo,
 		"locked_target": locked_target,
 	}
 

@@ -757,6 +757,16 @@ func _open_victory() -> void:
 		GameData.unlock_achievement("blitz_alchemist")
 	if GameData._ach_stats_dirty:
 		GameData.save_campaign_progress()
+	var stage_id_v: Variant = GameData.get_current_stage().get("id", null) if GameData.is_campaign_mode() else null
+	GameData.report_battle_run({
+		"mode": "campaign" if GameData.is_campaign_mode() else "creative",
+		"stage_id": stage_id_v,
+		"result": "victory",
+		"duration_sec": _elapsed_time,
+		"damage_taken_count": _damage_taken_count,
+		"enemies_defeated": _total_enemies,
+		"total_enemies": _total_enemies,
+	})
 	var actor := "%s (%s)" % [GameData.get_player_name(), GameData.get_player_title()] if GameData.has_player_profile() else ""
 	var summary := (
 		"%s mengalahkan seluruh %d Golem dalam %s." % [actor, _total_enemies, GameData.format_time(_elapsed_time)]
@@ -817,6 +827,16 @@ func _open_defeat() -> void:
 	if GameData._ach_stats_dirty:
 		GameData.save_campaign_progress()
 	var defeated := maxi(0, _total_enemies - _remaining_enemies)
+	var stage_id_d: Variant = GameData.get_current_stage().get("id", null) if GameData.is_campaign_mode() else null
+	GameData.report_battle_run({
+		"mode": "campaign" if GameData.is_campaign_mode() else "creative",
+		"stage_id": stage_id_d,
+		"result": "defeat",
+		"duration_sec": _elapsed_time,
+		"damage_taken_count": _damage_taken_count,
+		"enemies_defeated": defeated,
+		"total_enemies": _total_enemies,
+	})
 	var summary := "Golem dikalahkan: %d dari %d  |  Bertahan: %s" % [defeated, _total_enemies, GameData.format_time(_elapsed_time)]
 	if GameData.is_campaign_mode():
 		var st := GameData.get_current_stage()

@@ -93,12 +93,14 @@ var _saved_current_recipe: bool = false
 var _stage_banner_label: Label = null
 
 
-func _get_cached_icon(path: String) -> Texture2D:
-	if _icon_cache.has(path):
-		return _icon_cache[path]
-	var tex := load(path) as Texture2D
+func _get_cached_icon(path: String, asset_key: String = "") -> Texture2D:
+	var cache_key := asset_key if not asset_key.is_empty() else path
+	if _icon_cache.has(cache_key):
+		return _icon_cache[cache_key]
+	var ota := get_node_or_null("/root/OtaUpdater")
+	var tex: Texture2D = ota.load_texture(asset_key, path) if ota != null else (load(path) as Texture2D)
 	if tex != null:
-		_icon_cache[path] = tex
+		_icon_cache[cache_key] = tex
 	return tex
 
 
@@ -211,7 +213,7 @@ func _build_element_buttons() -> void:
 
 		var icon_rect := TextureRect.new()
 		icon_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-		icon_rect.texture = _get_cached_icon(info["icon"])
+		icon_rect.texture = _get_cached_icon(str(info["icon"]), str(info.get("icon_asset_key", "element/%s/icon" % el)))
 		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -527,7 +529,7 @@ func _render_slots() -> void:
 		var center := CenterContainer.new()
 		center.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var icon_rect := TextureRect.new()
-		icon_rect.texture = _get_cached_icon(info["icon"])
+		icon_rect.texture = _get_cached_icon(str(info["icon"]), str(info.get("icon_asset_key", "element/%s/icon" % el)))
 		icon_rect.custom_minimum_size = Vector2(48, 48)
 		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -778,7 +780,7 @@ func _show_element_info(el: String) -> void:
 	info_title.text = info.get("name", el)
 	var elem_color: Color = info.get("color", Color(0.95, 0.92, 0.85))
 	info_title.add_theme_color_override("font_color", elem_color)
-	info_icon.texture = _get_cached_icon(info.get("icon", ElementData.DEFAULT_ICON))
+	info_icon.texture = _get_cached_icon(str(info.get("icon", ElementData.DEFAULT_ICON)), str(info.get("icon_asset_key", "element/%s/icon" % el)))
 	info_icon.modulate = Color.WHITE
 	desc_header.text = "PENJELASAN"
 	table_header.text = "SIFAT & DATA ATOM"

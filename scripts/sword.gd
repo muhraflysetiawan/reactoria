@@ -65,6 +65,17 @@ var _last_sampled_tip: Vector3 = Vector3.ZERO
 var trail_material: ShaderMaterial = null
 
 
+func _load_weapon_audio(path_or_key: String, fallback_path: String = "") -> AudioStream:
+	var ota := get_node_or_null("/root/OtaUpdater")
+	if ota != null:
+		var key := path_or_key if not path_or_key.begins_with("res://") else ""
+		var fb := fallback_path if not fallback_path.is_empty() else (path_or_key if path_or_key.begins_with("res://") else "")
+		var stream: AudioStream = ota.load_audio(key, fb)
+		if stream != null:
+			return stream
+	return _get_cached_audio(fallback_path if not fallback_path.is_empty() else path_or_key)
+
+
 static func _get_cached_audio(path: String) -> AudioStream:
 	if path.is_empty():
 		return null
@@ -239,7 +250,7 @@ func setup_sound_effect(sound_paths: Array = [], speeds: Array = []) -> void:
 
 	for sp in sound_paths:
 		if sp is String:
-			var stream := _get_cached_audio(sp)
+			var stream := _load_weapon_audio(sp)
 			if stream != null:
 				swing_sfx.append(stream)
 		elif sp is AudioStream:

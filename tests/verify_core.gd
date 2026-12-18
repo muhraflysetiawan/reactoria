@@ -53,6 +53,10 @@ func _collect_material_cull_counts(n: Node, counts: Dictionary) -> void:
 
 
 func _run_all_checks() -> void:
+	var api_autoload := root.get_node_or_null("ApiClient")
+	if api_autoload != null:
+		api_autoload.online_enabled = false
+		api_autoload.persistence_enabled = false
 	var wd_script := preload("res://scripts/weapon_data.gd")
 	var el_script := preload("res://scripts/element_data.gd")
 	var gd = wd_script.new()
@@ -950,7 +954,7 @@ func _run_all_checks() -> void:
 	prof_panel._sfx_click.stop()
 	assert(prof_panel.visible == false and prof_panel.is_processing_input() == false, "Valid submit closes ProfilePanel and disables _input")
 	assert(game_data_autoload.get_player_name() == "Aria" and game_data_autoload.get_player_emblem_id() == "Cl", "Profile saved to GameData")
-	assert(mm_prof._profile_name_label.text == "Aria" and mm_prof._profile_title_label.text == GameData.PROFILE_TITLES[1], "MainMenu badge updated after save")
+	assert(mm_prof._profile_name_label.text == "Aria" and mm_prof._profile_title_label.text == game_data_autoload.PROFILE_TITLES[1], "MainMenu badge updated after save")
 	root.remove_child(mm_prof)
 	mm_prof.free()
 
@@ -973,11 +977,127 @@ func _run_all_checks() -> void:
 	var cm_prof := (load("res://scenes/campaign_map.tscn") as PackedScene).instantiate()
 	root.add_child(cm_prof)
 	var cm_prog_text: String = (cm_prof.get_node("%ProgressLabel") as Label).text
-	assert(cm_prog_text.contains("Aria") and cm_prog_text.contains(GameData.PROFILE_TITLES[1]), "CampaignMap topbar displays player name & title")
+	assert(cm_prog_text.contains("Aria") and cm_prog_text.contains(game_data_autoload.PROFILE_TITLES[1]), "CampaignMap topbar displays player name & title")
 	root.remove_child(cm_prof)
 	cm_prof.free()
 	game_data_autoload.reset_player_profile()
 	print("VERIFY_PROFILE_OK")
+
+	# 11. ApiClient, OtaUpdater (SHA-256 delta/prune/runtime loader), Remote Config & Player CRUD payload verification
+	var api_script := preload("res://scripts/api_client.gd")
+	var ota_script := preload("res://scripts/ota_updater.gd")
+
+	var api_t = api_script.new()
+	api_t.session_path = "user://_verify_session_tmp.cfg"
+	api_t.queue_path = "user://_verify_queue_tmp.json"
+	api_t.persistence_enabled = true
+	api_t.online_enabled = false
+	api_t.load_backend_config()
+	assert(not api_t.api_base_url.is_empty(), "ApiClient loads api_base_url from config/backend.cfg")
+	api_t.set_session("550e8400-e29b-41d4-a716-446655440000", "tok_abc_123")
+	assert(api_t.has_session() == true, "ApiClient tracks authenticated session")
+	api_t.enqueue_sync("PUT", "/players/1/progress", {"v": 1}, "progress_put")
+	api_t.enqueue_sync("PUT", "/players/1/progress", {"v": 2}, "progress_put")
+	api_t.enqueue_sync("POST", "/players/1/battle-runs", {"result": "victory"})
+	assert(api_t.get_pending_sync_count() == 2, "Offline queue deduplicates matching dedupe_key")
+
+	var api_t2 = api_script.new()
+	api_t2.session_path = "user://_verify_session_tmp.cfg"
+	api_t2.queue_path = "user://_verify_queue_tmp.json"
+	api_t2.persistence_enabled = true
+	api_t2.load_session()
+	api_t2.load_sync_queue()
+	assert(api_t2.player_id == "550e8400-e29b-41d4-a716-446655440000" and api_t2.access_token == "tok_abc_123", "Session persisted round-trip")
+	assert(api_t2.get_pending_sync_count() == 2, "Offline sync queue persisted round-trip")
+	api_t2.clear_session(true)
+	assert(api_t2.has_session() == false, "clear_session clears token & player_id")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_verify_session_tmp.cfg"))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_verify_queue_tmp.json"))
+	api_t.free()
+	api_t2.free()
+
+	# OtaUpdater: path sanitization, SHA-256 diff, prune, and runtime SVG texture loader
+	assert(ota_script.sanitize_storage_path("../evil.glb") == "", "Rejects parent traversal")
+	assert(ota_script.sanitize_storage_path("C:/abs/path.png") == "", "Rejects drive paths")
+	assert(ota_script.sanitize_storage_path("/elements/H/icon.svg") == "elements/H/icon.svg", "Normalizes valid storage path")
+
+	var tmp_ota_dir := "user://_verify_ota_tmp"
+	var svg_rel := "elements/H/icon.svg"
+	var old_rel := "elements/obsolete/old.svg"
+	var svg_full := tmp_ota_dir.path_join(svg_rel)
+	var old_full := tmp_ota_dir.path_join(old_rel)
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(svg_full.get_base_dir()))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(old_full.get_base_dir()))
+
+	var svg_content := "<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32'><circle cx='16' cy='16' r='12' fill='#40b8a6'/></svg>"
+	var f_svg := FileAccess.open(svg_full, FileAccess.WRITE)
+	f_svg.store_string(svg_content)
+	f_svg.close()
+	var f_old := FileAccess.open(old_full, FileAccess.WRITE)
+	f_old.store_string(svg_content)
+	f_old.close()
+	var svg_hash := FileAccess.get_sha256(svg_full).to_lower()
+	assert(ota_script.verify_file_sha256(svg_full, svg_hash) == true, "SHA-256 verification succeeds for valid file")
+	assert(ota_script.verify_file_sha256(svg_full, "0".repeat(64)) == false, "SHA-256 verification fails on hash mismatch")
+
+	var cur_manifest := {
+		"config_version": 1,
+		"assets": {
+			"element/H/icon": {"storage_path": svg_rel, "sha256_hash": svg_hash, "asset_kind": "raw_icon_svg"},
+			"element/old/icon": {"storage_path": old_rel, "sha256_hash": svg_hash, "asset_kind": "raw_icon_svg"},
+		}
+	}
+	var srv_assets := [
+		{"asset_key": "element/H/icon", "storage_path": svg_rel, "sha256_hash": svg_hash, "file_size_bytes": 100},
+		{"asset_key": "element/O/icon", "storage_path": "elements/O/icon.svg", "sha256_hash": "a".repeat(64), "file_size_bytes": 250},
+	]
+	var diff: Dictionary = ota_script.compute_manifest_diff(srv_assets, cur_manifest, tmp_ota_dir)
+	assert((diff["to_download"] as Array).size() == 1 and str(diff["to_download"][0]["asset_key"]) == "element/O/icon", "Manifest diff skips unchanged & queues new asset")
+	assert((diff["to_delete"] as Array).size() == 1 and str(diff["to_delete"][0]) == old_rel, "Manifest diff schedules obsolete asset for prune")
+
+	var ota_t = ota_script.new()
+	ota_t.cache_dir = tmp_ota_dir
+	ota_t.register_local_asset("element/H/icon", svg_rel, "raw_icon_svg", svg_hash)
+	var loaded_svg_tex: Texture2D = ota_t.load_texture("element/H/icon", "res://assets/ui/campaign/elements/hydrogen.svg")
+	assert(loaded_svg_tex != null and loaded_svg_tex.get_width() > 0, "Runtime loader decodes SVG from user:// ota_cache")
+	var fb_tex: Texture2D = ota_t.load_texture("missing/key", "res://assets/ui/campaign/elements/oxygen.svg")
+	assert(fb_tex != null, "Runtime loader falls back to res:// when cache missing")
+	var pruned_n: int = ota_t.prune_obsolete_paths([old_rel])
+	assert(pruned_n == 1 and not FileAccess.file_exists(old_full), "Prune deletes obsolete cached file")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(svg_full))
+	ota_t.free()
+
+	# Remote Config override (player_base_stats + golems + weapons + elements) & server player state round-trip
+	var gd_rc = wd_script.new()
+	gd_rc.persistence_enabled = false
+	gd_rc.online_sync_enabled = false
+	gd_rc.apply_remote_config({
+		"player_base_stats": {"max_health": 180.0, "base_attack_power": 60.0, "gun_max_ammo": 14},
+		"golems": [{"id": "GolemEarth", "max_health": 420.0, "attack_damage": 40.0, "title": "Ancient Earth Golem"}],
+		"elements": [{"symbol": "H", "name": "Hidrogen Remote", "description": "Remote desc", "is_starter": true}],
+	})
+	assert(is_equal_approx(float(gd_rc.get_player_base_stats()["max_health"]), 180.0), "Remote player max_health override applied")
+	assert(int(gd_rc.get_player_base_stats()["gun_max_ammo"]) == 14, "Remote gun_max_ammo override applied")
+	assert(is_equal_approx(float(gd_rc.get_golem_config("GolemEarth")["max_health"]), 420.0), "Remote Golem stat override applied")
+	assert(el_script.get_info("H")["name"] == "Hidrogen Remote", "Remote element override applied")
+
+	gd_rc.apply_server_player_state({
+		"player": {"id": "srv-uuid-1", "display_name": "Nova", "emblem_id": "O", "title": "Pemburu Golem"},
+		"campaign": {"highest_unlocked_stage": 3, "cleared_stages": {"stage_1": true}, "stage_best_times": {"stage_1": 31.5}, "unlocked_elements": ["H", "O", "Mg", "C", "Na"]},
+		"loadout": {"slot_0_weapon_id": "h2o_sword", "slot_1_weapon_id": "naoh_spear", "active_slot": 1},
+		"achievements": {"unlocked": {"first_spark": 1700000000}, "stats": {"reactions": 7}, "sets": {"crafted_weapons": ["h2o_sword"]}},
+	})
+	assert(gd_rc.get_player_name() == "Nova" and gd_rc.highest_unlocked_stage == 3 and gd_rc.unlocked_elements.has("Na"), "Server player state applied")
+	var payload_out: Dictionary = gd_rc.build_progress_payload("mobile")
+	assert(payload_out["settings"]["device_profile"] == "mobile" and payload_out["loadout"]["slot_1_weapon_id"] == "naoh_spear", "Progress payload serializes cleanly")
+	gd_rc.reset_remote_config()
+	gd_rc.free()
+
+	# BootUpdater scene smoke check
+	var boot_scene := (load("res://scenes/boot_updater.tscn") as PackedScene).instantiate()
+	assert(boot_scene != null and boot_scene.get_node_or_null("%ProgressBar") != null, "BootUpdater scene instantiates cleanly")
+	boot_scene.free()
+	print("VERIFY_API_OTA_OK")
 
 	print("VERIFY_ALL_OPTIMIZATIONS_OK")
 	print("VERIFY_CORE_OK")

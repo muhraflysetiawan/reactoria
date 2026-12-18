@@ -11,12 +11,14 @@ config_version=5
 [application]
 
 config/name="Reactoria"
-run/main_scene="res://scenes/main_menu.tscn"
+run/main_scene="res://scenes/boot_updater.tscn"
 config/features=PackedStringArray("4.7", "Mobile")
 config/icon="res://icon.svg"
 
 [autoload]
 
+ApiClient="*res://scripts/api_client.gd"
+OtaUpdater="*res://scripts/ota_updater.gd"
 GameData="*res://scripts/weapon_data.gd"
 
 [display]

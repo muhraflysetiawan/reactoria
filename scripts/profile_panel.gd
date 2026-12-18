@@ -4,6 +4,7 @@ class_name ProfilePanel
 ## Mengikuti gaya visual Obsidian/Bronze/Teal AchievementsPanel dengan idle _process/_input nonaktif saat tertutup.
 
 signal profile_saved(profile: Dictionary)
+signal profile_deleted
 signal closed
 
 const COL_BG := Color(0.08, 0.08, 0.11, 0.96)
@@ -27,7 +28,9 @@ var _emblem_value_label: Label
 var _emblem_buttons: Dictionary = {}
 var _title_option: OptionButton
 var _cancel_btn: Button
+var _delete_btn: Button
 var _save_btn: Button
+var _confirm_delete: bool = false
 var _sfx_click: AudioStreamPlayer
 
 var _emblem_sb_normal: StyleBoxFlat
@@ -192,7 +195,8 @@ func _build_ui() -> void:
 		btn.tooltip_text = str(info["label"])
 		btn.expand_icon = true
 		btn.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var tex := load(str(info["icon"])) as Texture2D
+		var ota := get_node_or_null("/root/OtaUpdater")
+		var tex: Texture2D = ota.load_texture(str(info.get("icon_asset_key", "")), str(info["icon"])) if ota != null else (load(str(info["icon"])) as Texture2D)
 		if tex != null:
 			btn.icon = tex
 		btn.add_theme_stylebox_override("normal", _emblem_sb_normal)
@@ -261,6 +265,25 @@ func _build_ui() -> void:
 	_cancel_btn.pressed.connect(close)
 	footer.add_child(_cancel_btn)
 
+	var btn_danger := _make_box(Color(0.24, 0.11, 0.12, 0.95), Color(0.88, 0.36, 0.34, 0.92), 2, 6, 16.0, 10.0)
+	var btn_danger_h := _make_box(Color(0.36, 0.14, 0.15, 0.98), Color(0.95, 0.44, 0.40, 1.0), 2, 6, 16.0, 10.0)
+	_delete_btn = Button.new()
+	_delete_btn.name = "DeleteProfileButton"
+	_delete_btn.text = "Hapus Profil"
+	_delete_btn.custom_minimum_size = Vector2(138.0, 46.0)
+	_delete_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_delete_btn.add_theme_font_override("font", GameData.UI_FONT_BOLD)
+	_delete_btn.add_theme_font_size_override("font_size", 14)
+	_delete_btn.add_theme_color_override("font_color", COL_TEXT)
+	_delete_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	_delete_btn.add_theme_color_override("font_focus_color", Color.WHITE)
+	_delete_btn.add_theme_stylebox_override("normal", btn_danger)
+	_delete_btn.add_theme_stylebox_override("hover", btn_danger_h)
+	_delete_btn.add_theme_stylebox_override("pressed", btn_danger_h)
+	_delete_btn.add_theme_stylebox_override("focus", btn_danger_h)
+	_delete_btn.pressed.connect(_on_delete_pressed)
+	footer.add_child(_delete_btn)
+
 	_save_btn = Button.new()
 	_save_btn.name = "SaveButton"
 	_save_btn.text = "Simpan"
@@ -304,6 +327,9 @@ func open(required: bool = false) -> void:
 	)
 	_save_btn.text = "Mulai Petualangan" if _required else "Simpan"
 	_cancel_btn.visible = not _required
+	_confirm_delete = false
+	_delete_btn.text = "Hapus Profil"
+	_delete_btn.visible = not _required and GameData.has_player_profile()
 
 	_name_input.text = GameData.get_player_name()
 	_select_emblem(GameData.get_player_emblem_id())
@@ -357,6 +383,21 @@ func _select_emblem(emblem_id: String) -> void:
 func _set_error(msg: String) -> void:
 	_error_label.text = msg
 	_error_label.visible = not msg.is_empty()
+
+
+func _on_delete_pressed() -> void:
+	_sfx_click.play()
+	if not _confirm_delete:
+		_confirm_delete = true
+		_delete_btn.text = "Yakin Hapus?"
+		return
+	_confirm_delete = false
+	_delete_btn.text = "Hapus Profil"
+	_required = false
+	_hide_modal()
+	await GameData.delete_player_profile()
+	profile_deleted.emit()
+	closed.emit()
 
 
 func _on_save_pressed() -> void:

@@ -35,12 +35,20 @@ func _configure_stage_enemies() -> void:
 		if not GOLEM_SPAWNS.has(key):
 			continue
 		var spec: Dictionary = GOLEM_SPAWNS[key]
-		var packed := load(spec["path"]) as PackedScene
+		var remote_cfg: Dictionary = GameData.get_golem_config(key)
+		var scene_path := str(remote_cfg.get("fallback_scene_path", spec["path"]))
+		if scene_path.is_empty():
+			scene_path = str(spec["path"])
+		var packed := load(scene_path) as PackedScene
 		if packed == null:
 			continue
 		var golem := packed.instantiate() as Node3D
 		golem.name = key
-		golem.position = spec["pos"]
+		if remote_cfg.has("spawn_x") and remote_cfg.has("spawn_y") and remote_cfg.has("spawn_z"):
+			golem.position = Vector3(float(remote_cfg["spawn_x"]), float(remote_cfg["spawn_y"]), float(remote_cfg["spawn_z"]))
+		else:
+			golem.position = spec["pos"]
+		_apply_remote_golem_config(golem, remote_cfg)
 		if "max_health" in golem:
 			golem.max_health = roundf(float(golem.max_health) * hp_scale)
 			golem.current_health = golem.max_health
@@ -51,3 +59,22 @@ func _configure_stage_enemies() -> void:
 		enemies_root.add_child(golem)
 		if golem.has_method("_update_hp_display"):
 			golem._update_hp_display()
+
+
+func _apply_remote_golem_config(golem: Node3D, cfg: Dictionary) -> void:
+	if cfg.is_empty():
+		return
+	if cfg.has("title") and "golem_title" in golem:
+		golem.golem_title = str(cfg["title"])
+	if cfg.has("element_color_hex") and "element_color" in golem:
+		var hex := str(cfg["element_color_hex"]).strip_edges()
+		if Color.html_is_valid(hex):
+			golem.element_color = Color.html(hex)
+	for prop: String in [
+		"max_health", "attack_damage", "attack_cooldown", "attack_range",
+		"detection_range", "patrol_range", "special_attack_damage",
+		"special_attack_cooldown", "special_attack_range",
+		"walk_speed", "chase_speed", "rotation_speed",
+	]:
+		if cfg.has(prop) and prop in golem:
+			golem.set(prop, float(cfg[prop]))

@@ -135,7 +135,54 @@ const ELEMENT_INFO: Dictionary = {
 	},
 }
 
+static var _overrides: Dictionary = {}
+
+
+static func apply_overrides(elements_list: Array) -> void:
+	_overrides.clear()
+	for raw in elements_list:
+		if not (raw is Dictionary):
+			continue
+		var sym := str(raw.get("symbol", "")).strip_edges()
+		if sym.is_empty():
+			continue
+		var base: Dictionary = ELEMENT_INFO.get(sym, {}).duplicate(true)
+		if raw.has("name"):
+			base["name"] = str(raw["name"])
+		if raw.has("description"):
+			base["desc"] = str(raw["description"])
+		elif raw.has("desc"):
+			base["desc"] = str(raw["desc"])
+		if raw.has("color_hex") and not str(raw["color_hex"]).is_empty():
+			base["color"] = Color.html(str(raw["color_hex"]))
+		if raw.has("fallback_res_path") and not str(raw["fallback_res_path"]).is_empty():
+			base["icon"] = str(raw["fallback_res_path"])
+		if raw.has("icon_asset_key") and not str(raw["icon_asset_key"]).is_empty():
+			base["icon_asset_key"] = str(raw["icon_asset_key"])
+		for num_k: String in ["atomic_number", "proton", "electron", "neutron"]:
+			if raw.has(num_k):
+				base[num_k] = int(raw[num_k])
+		for flt_k: String in ["relative_atomic_mass", "melting_point", "boiling_point", "density"]:
+			if raw.has(flt_k):
+				base[flt_k] = float(raw[flt_k])
+		if raw.has("electron_configuration"):
+			base["electron configuration"] = str(raw["electron_configuration"])
+		if raw.has("phase"):
+			base["phase"] = str(raw["phase"])
+		if not base.has("icon"):
+			base["icon"] = DEFAULT_ICON
+		if not base.has("color"):
+			base["color"] = Color(0.8, 0.85, 0.9)
+		_overrides[sym] = base
+
+
+static func clear_overrides() -> void:
+	_overrides.clear()
+
+
 static func get_info(el: String) -> Dictionary:
+	if _overrides.has(el):
+		return _overrides[el]
 	if ELEMENT_INFO.has(el):
 		return ELEMENT_INFO[el]
 	return {

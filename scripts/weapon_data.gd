@@ -22,7 +22,7 @@ const PLAYER_NAME_MIN_LEN: int = 2
 const PLAYER_NAME_MAX_LEN: int = 20
 const DEFAULT_EMBLEM_ID: String = "flask"
 const DEFAULT_PROFILE_TITLE: String = "Alkemis Pemula"
-const PROFILE_TITLES: Array[String] = [
+const DEFAULT_PROFILE_TITLES: Array[String] = [
 	"Alkemis Pemula",
 	"Penempa Unsur",
 	"Peracik Reaksi",
@@ -30,16 +30,37 @@ const PROFILE_TITLES: Array[String] = [
 	"Pemburu Golem",
 	"Cendekia Kimia",
 ]
-const PROFILE_EMBLEM_ORDER: Array[String] = ["flask", "H", "O", "Mg", "C", "K", "Cl", "Na", "F"]
+const DEFAULT_PROFILE_EMBLEM_ORDER: Array[String] = ["flask", "H", "O", "Mg", "C", "K", "Cl", "Na", "F"]
+const DEFAULT_PLAYER_BASE_STATS: Dictionary = {
+	"max_health": 100.0,
+	"base_attack_power": 45.0,
+	"attack_reach": 2.0,
+	"walk_speed": 5.0,
+	"sprint_speed": 8.5,
+	"jump_velocity": 7.0,
+	"dodge_speed": 10.0,
+	"dodge_duration": 0.65,
+	"dodge_cooldown": 0.5,
+	"gun_max_ammo": 10,
+}
 
 const SAVE_PATH := "user://campaign_save.cfg"
-const STARTER_ELEMENTS: Array[String] = ChemistryDataRef.STARTER_ELEMENTS
-const WEAPONS: Array[Dictionary] = ChemistryDataRef.WEAPONS
-const ELEMENT_MATCHUPS: Dictionary = ChemistryDataRef.ELEMENT_MATCHUPS
-const STATUS_DISPLAY: Dictionary = ChemistryDataRef.STATUS_DISPLAY
-const CHAIN_REACTIONS: Array[Dictionary] = ChemistryDataRef.CHAIN_REACTIONS
-const CAMPAIGN_STAGES: Array[Dictionary] = ChemistryDataRef.CAMPAIGN_STAGES
-const ACHIEVEMENTS: Array[Dictionary] = AchievementDataRef.ACHIEVEMENTS
+
+# Registry dinamis yang diinisialisasi dari default statis dan dapat di-override oleh Remote Config
+var PROFILE_TITLES: Array[String] = []
+var PROFILE_EMBLEM_ORDER: Array[String] = []
+var STARTER_ELEMENTS: Array[String] = []
+var WEAPONS: Array[Dictionary] = []
+var ELEMENT_MATCHUPS: Dictionary = {}
+var STATUS_DISPLAY: Dictionary = {}
+var CHAIN_REACTIONS: Array[Dictionary] = []
+var CAMPAIGN_STAGES: Array[Dictionary] = []
+var ACHIEVEMENTS: Array[Dictionary] = []
+var player_base_stats: Dictionary = {}
+var golem_configs: Dictionary = {}
+var _remote_emblems: Dictionary = {}
+var _weapon_index: Dictionary = {}
+var _ach_index: Dictionary = {}
 
 const SFX_HOVER := preload("res://assets/audio/ui/hover-button.mp3")
 const SFX_CLICK := preload("res://assets/audio/ui/select-button2.mp3")
@@ -82,10 +103,12 @@ var unlocked_elements: Array[String] = ["H", "O", "Mg", "C"]
 var unlocked_achievements: Dictionary = {}
 var achievement_stats: Dictionary = {}
 var achievement_sets: Dictionary = {}
-# ponytail: disimpan lokal di ConfigFile; sinkronkan Dictionary player_profile ke database/API saat backend siap
 var player_profile: Dictionary = {}
 var persistence_enabled: bool = true
+var online_sync_enabled: bool = true
 var save_path: String = SAVE_PATH
+var _suppress_remote_sync: bool = false
+var _sync_debounce_queued: bool = false
 
 var has_played_intro: bool = false
 var _is_transitioning: bool = false
@@ -116,9 +139,18 @@ var _slowmo_scale: float = 1.0
 var _time_last_usec: int = 0
 
 
+func _init() -> void:
+	reset_remote_config()
+
+
 func _ready() -> void:
 	set_process(false)
 	apply_master_volume(master_volume)
+	var ota := get_node_or_null("/root/OtaUpdater")
+	if ota != null:
+		var cached_cfg: Variant = ota.get("cached_config")
+		if cached_cfg is Dictionary and not (cached_cfg as Dictionary).is_empty():
+			apply_remote_config(cached_cfg)
 	load_campaign_progress()
 
 
@@ -326,8 +358,268 @@ func get_safe_margins(vp: Viewport = null) -> Dictionary:
 	}
 
 
+static func _parse_color(raw: Variant, fallback: Color = Color.WHITE) -> Color:
+	if raw is Color:
+		return raw
+	var s := str(raw).strip_edges()
+	if not s.is_empty() and Color.html_is_valid(s):
+		return Color.html(s)
+	return fallback
+
+
+func _rebuild_indexes() -> void:
+	_weapon_index.clear()
+	for w in WEAPONS:
+		_weapon_index[str(w.get("id", ""))] = w
+	_ach_index.clear()
+	for a in ACHIEVEMENTS:
+		_ach_index[str(a.get("id", ""))] = a
+
+
+func reset_remote_config() -> void:
+	PROFILE_TITLES.assign(DEFAULT_PROFILE_TITLES)
+	PROFILE_EMBLEM_ORDER.assign(DEFAULT_PROFILE_EMBLEM_ORDER)
+	STARTER_ELEMENTS.assign(ChemistryDataRef.STARTER_ELEMENTS)
+	WEAPONS.clear()
+	for w in ChemistryDataRef.WEAPONS:
+		WEAPONS.append(w.duplicate(true))
+	ELEMENT_MATCHUPS = ChemistryDataRef.ELEMENT_MATCHUPS.duplicate(true)
+	STATUS_DISPLAY = ChemistryDataRef.STATUS_DISPLAY.duplicate(true)
+	CHAIN_REACTIONS.clear()
+	for rx in ChemistryDataRef.CHAIN_REACTIONS:
+		CHAIN_REACTIONS.append(rx.duplicate(true))
+	CAMPAIGN_STAGES.clear()
+	for st in ChemistryDataRef.CAMPAIGN_STAGES:
+		CAMPAIGN_STAGES.append(st.duplicate(true))
+	ACHIEVEMENTS.clear()
+	for ach in AchievementDataRef.ACHIEVEMENTS:
+		ACHIEVEMENTS.append(ach.duplicate(true))
+	player_base_stats = DEFAULT_PLAYER_BASE_STATS.duplicate(true)
+	golem_configs.clear()
+	_remote_emblems.clear()
+	ElementDataRef.clear_overrides()
+	_rebuild_indexes()
+
+
+func apply_remote_config(snapshot: Dictionary) -> void:
+	if snapshot.is_empty():
+		return
+
+	if snapshot.get("player_base_stats", null) is Dictionary:
+		var pbs: Dictionary = snapshot["player_base_stats"]
+		var applied_any := false
+		for k: String in DEFAULT_PLAYER_BASE_STATS:
+			if pbs.has(k):
+				applied_any = true
+				if k == "gun_max_ammo":
+					player_base_stats[k] = maxi(1, int(pbs[k]))
+				else:
+					player_base_stats[k] = maxf(0.0, float(pbs[k]))
+		if applied_any:
+			player_base_stats["_remote_applied"] = true
+
+	if snapshot.get("golems", null) is Array:
+		golem_configs.clear()
+		for raw_g in snapshot["golems"]:
+			if not (raw_g is Dictionary):
+				continue
+			var gid := str(raw_g.get("id", "")).strip_edges()
+			if not gid.is_empty():
+				golem_configs[gid] = raw_g.duplicate(true)
+
+	if snapshot.get("elements", null) is Array and not (snapshot["elements"] as Array).is_empty():
+		var els: Array = snapshot["elements"]
+		ElementDataRef.apply_overrides(els)
+		var starters: Array[String] = []
+		for raw_el in els:
+			if raw_el is Dictionary and bool(raw_el.get("is_starter", false)):
+				var sym := str(raw_el.get("symbol", "")).strip_edges()
+				if not sym.is_empty() and not starters.has(sym):
+					starters.append(sym)
+		if not starters.is_empty():
+			STARTER_ELEMENTS.assign(starters)
+
+	if snapshot.get("weapons", null) is Array and not (snapshot["weapons"] as Array).is_empty():
+		var next_weapons: Array[Dictionary] = []
+		for raw_w in snapshot["weapons"]:
+			if not (raw_w is Dictionary):
+				continue
+			var wid := str(raw_w.get("id", "")).strip_edges()
+			if wid.is_empty():
+				continue
+			var base: Dictionary = ChemistryDataRef.get_weapon_by_id(wid).duplicate(true)
+			for str_k: String in ["id", "name", "formula", "description", "chem_class", "bone_attachment"]:
+				if raw_w.has(str_k) and raw_w[str_k] != null:
+					base[str_k] = str(raw_w[str_k])
+			if raw_w.has("weapon_type"):
+				base["type"] = str(raw_w["weapon_type"])
+			elif raw_w.has("type"):
+				base["type"] = str(raw_w["type"])
+			if raw_w.has("status_effect_id"):
+				base["status_effect"] = str(raw_w["status_effect_id"])
+			elif raw_w.has("status_effect"):
+				base["status_effect"] = str(raw_w["status_effect"])
+			if raw_w.has("status_duration"):
+				base["status_duration"] = maxf(0.0, float(raw_w["status_duration"]))
+			if raw_w.has("status_dps"):
+				base["status_dps"] = maxf(0.0, float(raw_w["status_dps"]))
+			if raw_w.has("base_damage_mult"):
+				base["base_damage_mult"] = maxf(0.1, float(raw_w["base_damage_mult"]))
+			if raw_w.has("elements") and raw_w["elements"] is Array:
+				base["elements"] = raw_w["elements"].duplicate()
+			if raw_w.has("fallback_scene_path") and not str(raw_w["fallback_scene_path"]).is_empty():
+				base["scene_path"] = str(raw_w["fallback_scene_path"])
+			if raw_w.has("model_asset_key"):
+				base["model_asset_key"] = str(raw_w["model_asset_key"])
+			if raw_w.has("audio_assets") and raw_w["audio_assets"] is Dictionary:
+				base["audio_assets"] = raw_w["audio_assets"].duplicate(true)
+			if raw_w.has("color_hex"):
+				base["color"] = _parse_color(raw_w["color_hex"], base.get("color", Color.WHITE))
+			if raw_w.has("trail_color_hex"):
+				base["trail_color"] = _parse_color(raw_w["trail_color_hex"], base.get("trail_color", Color.WHITE))
+			if raw_w.has("particle_color_hex"):
+				base["particle_color"] = _parse_color(raw_w["particle_color_hex"], base.get("particle_color", Color.WHITE))
+			next_weapons.append(base)
+		if not next_weapons.is_empty():
+			WEAPONS = next_weapons
+
+	if snapshot.get("element_matchups", null) is Dictionary and not (snapshot["element_matchups"] as Dictionary).is_empty():
+		var name_to_code := {"EARTH": 0, "ICE": 1, "LAVA": 2, "LIGHTNING": 3, "WIND": 4}
+		var next_matchups := {}
+		for chem_cls in snapshot["element_matchups"]:
+			var row = snapshot["element_matchups"][chem_cls]
+			if not (row is Dictionary):
+				continue
+			var clean_row := {}
+			for el_key in row:
+				var k_str := str(el_key).to_upper()
+				var code := int(name_to_code[k_str]) if name_to_code.has(k_str) else int(el_key)
+				clean_row[code] = float(row[el_key])
+			next_matchups[str(chem_cls)] = clean_row
+		if not next_matchups.is_empty():
+			ELEMENT_MATCHUPS = next_matchups
+
+	if snapshot.get("chain_reactions", null) is Array and not (snapshot["chain_reactions"] as Array).is_empty():
+		var next_rx: Array[Dictionary] = []
+		for raw_rx in snapshot["chain_reactions"]:
+			if not (raw_rx is Dictionary):
+				continue
+			next_rx.append({
+				"primer": str(raw_rx.get("primer_status_id", raw_rx.get("primer", ""))),
+				"incoming": str(raw_rx.get("incoming_chem_class", raw_rx.get("incoming", ""))),
+				"name": str(raw_rx.get("reaction_name", raw_rx.get("name", "REAKSI!"))),
+				"bonus": float(raw_rx.get("bonus_damage", raw_rx.get("bonus", 0.0))),
+				"mult": float(raw_rx.get("damage_multiplier", raw_rx.get("mult", 1.0))),
+				"aoe": float(raw_rx.get("aoe_radius", raw_rx.get("aoe", 0.0))),
+				"stagger": bool(raw_rx.get("causes_stagger", raw_rx.get("stagger", false))),
+				"keep_status": str(raw_rx.get("keep_status_id", raw_rx.get("keep_status", ""))),
+				"color": _parse_color(raw_rx.get("color_hex", raw_rx.get("color", Color.WHITE)), Color.WHITE),
+			})
+		if not next_rx.is_empty():
+			CHAIN_REACTIONS = next_rx
+
+	if snapshot.get("campaign_stages", null) is Array and not (snapshot["campaign_stages"] as Array).is_empty():
+		var next_stages: Array[Dictionary] = []
+		for raw_st in snapshot["campaign_stages"]:
+			if not (raw_st is Dictionary):
+				continue
+			var st: Dictionary = (raw_st as Dictionary).duplicate(true)
+			if st.has("map_u") and st.has("map_v"):
+				st["map_uv"] = Vector2(float(st["map_u"]), float(st["map_v"]))
+			elif not (st.get("map_uv", null) is Vector2):
+				st["map_uv"] = Vector2(0.5, 0.5)
+			next_stages.append(st)
+		if not next_stages.is_empty():
+			next_stages.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+				return int(a.get("stage_number", 0)) < int(b.get("stage_number", 0))
+			)
+			CAMPAIGN_STAGES = next_stages
+
+	if snapshot.get("achievements", null) is Array and not (snapshot["achievements"] as Array).is_empty():
+		var next_achs: Array[Dictionary] = []
+		for raw_a in snapshot["achievements"]:
+			if not (raw_a is Dictionary):
+				continue
+			var entry: Dictionary = {
+				"id": str(raw_a.get("id", "")),
+				"title": str(raw_a.get("title", "")),
+				"description": str(raw_a.get("description", "")),
+				"category": str(raw_a.get("category", "Campaign")),
+				"target": maxi(1, int(raw_a.get("target_value", raw_a.get("target", 1)))),
+				"color": _parse_color(raw_a.get("color_hex", raw_a.get("color", Color(0.4, 0.72, 0.65))), Color(0.4, 0.72, 0.65)),
+			}
+			if bool(raw_a.get("is_secret", raw_a.get("secret", false))):
+				entry["secret"] = true
+			var ttype := str(raw_a.get("tracking_type", ""))
+			var tkey := str(raw_a.get("tracking_key", ""))
+			if ttype == "stat" and not tkey.is_empty():
+				entry["stat_key"] = tkey
+			elif ttype == "set" and not tkey.is_empty():
+				entry["set_key"] = tkey
+			elif raw_a.has("stat_key"):
+				entry["stat_key"] = str(raw_a["stat_key"])
+			elif raw_a.has("set_key"):
+				entry["set_key"] = str(raw_a["set_key"])
+			if not str(entry["id"]).is_empty():
+				next_achs.append(entry)
+		if not next_achs.is_empty():
+			ACHIEVEMENTS = next_achs
+
+	if snapshot.get("profile_titles", null) is Array and not (snapshot["profile_titles"] as Array).is_empty():
+		var titles: Array[String] = []
+		for raw_t in snapshot["profile_titles"]:
+			var lbl := str(raw_t.get("label", "")) if raw_t is Dictionary else str(raw_t)
+			lbl = lbl.strip_edges()
+			if not lbl.is_empty() and not titles.has(lbl):
+				titles.append(lbl)
+		if not titles.is_empty():
+			PROFILE_TITLES.assign(titles)
+
+	if snapshot.get("profile_emblems", null) is Array and not (snapshot["profile_emblems"] as Array).is_empty():
+		var order: Array[String] = []
+		_remote_emblems.clear()
+		for raw_e in snapshot["profile_emblems"]:
+			if not (raw_e is Dictionary):
+				continue
+			var eid := str(raw_e.get("id", "")).strip_edges()
+			if eid.is_empty():
+				continue
+			order.append(eid)
+			_remote_emblems[eid] = {
+				"id": eid,
+				"label": str(raw_e.get("label", eid)),
+				"icon": str(raw_e.get("fallback_res_path", ElementDataRef.DEFAULT_ICON)),
+				"icon_asset_key": str(raw_e.get("icon_asset_key", "")),
+				"color": _parse_color(raw_e.get("color_hex", Color(0.4, 0.72, 0.65)), Color(0.4, 0.72, 0.65)),
+			}
+		if not order.is_empty():
+			PROFILE_EMBLEM_ORDER.assign(order)
+
+	_rebuild_indexes()
+
+
+func get_player_base_stats() -> Dictionary:
+	return player_base_stats
+
+
+func get_golem_config(golem_id: String) -> Dictionary:
+	return golem_configs.get(golem_id, {})
+
+
 func get_weapon_by_id(weapon_id: String) -> Dictionary:
-	return ChemistryDataRef.get_weapon_by_id(weapon_id)
+	if weapon_id.is_empty():
+		return {}
+	if _weapon_index.is_empty():
+		_rebuild_indexes()
+	return _weapon_index.get(weapon_id, {})
+
+
+func get_achievement_by_id(ach_id: String) -> Dictionary:
+	if ach_id.is_empty():
+		return {}
+	if _ach_index.is_empty():
+		_rebuild_indexes()
+	return _ach_index.get(ach_id, {})
 
 
 func get_weapon_data(weapon_id: String = "") -> Dictionary:
@@ -380,7 +672,47 @@ func cycle_next_weapon() -> Dictionary:
 
 
 func evaluate_hit(weapon_data: Dictionary, golem_element: int, current_status: String) -> Dictionary:
-	return ChemistryDataRef.evaluate_hit(weapon_data, golem_element, current_status)
+	var chem_class: String = str(weapon_data.get("chem_class", ""))
+	var matchups: Dictionary = ELEMENT_MATCHUPS.get(chem_class, {})
+	var mult: float = float(matchups.get(golem_element, 1.0)) * float(weapon_data.get("base_damage_mult", 1.0))
+
+	var eff_tag := ""
+	if mult >= 1.25:
+		eff_tag = "EFEKTIF!"
+	elif mult <= 0.85:
+		eff_tag = "TAHAN"
+
+	var result := {
+		"multiplier": mult,
+		"effectiveness_tag": eff_tag,
+		"reaction_name": "",
+		"reaction_bonus": 0.0,
+		"reaction_aoe": 0.0,
+		"reaction_stagger": false,
+		"reaction_color": weapon_data.get("color", Color.WHITE),
+		"apply_status": weapon_data.get("status_effect", ""),
+		"status_duration": float(weapon_data.get("status_duration", 0.0)),
+		"status_dps": float(weapon_data.get("status_dps", 0.0)),
+		"consumed_status": false,
+	}
+
+	if not current_status.is_empty() and not chem_class.is_empty():
+		for rx in CHAIN_REACTIONS:
+			if rx["primer"] == current_status and rx["incoming"] == chem_class:
+				result["reaction_name"] = rx["name"]
+				result["reaction_bonus"] = float(rx["bonus"])
+				result["multiplier"] = mult * float(rx["mult"])
+				result["reaction_aoe"] = float(rx["aoe"])
+				result["reaction_stagger"] = bool(rx["stagger"])
+				result["reaction_color"] = rx["color"]
+				result["consumed_status"] = true
+				result["apply_status"] = rx["keep_status"]
+				if rx["keep_status"] == "":
+					result["status_duration"] = 0.0
+					result["status_dps"] = 0.0
+				break
+
+	return result
 
 
 func is_campaign_mode() -> bool:
@@ -542,12 +874,15 @@ static func validate_player_name(raw: String) -> String:
 	return ""
 
 
-static func get_emblem_info(emblem_id: String) -> Dictionary:
+func get_emblem_info(emblem_id: String) -> Dictionary:
+	if _remote_emblems.has(emblem_id):
+		return _remote_emblems[emblem_id]
 	if emblem_id == DEFAULT_EMBLEM_ID or not PROFILE_EMBLEM_ORDER.has(emblem_id):
 		return {
 			"id": DEFAULT_EMBLEM_ID,
 			"label": "Labu Alkimia",
 			"icon": "res://assets/ui/campaign/elements/alchemy_flask.svg",
+			"icon_asset_key": "emblem/flask/icon",
 			"color": Color(0.40, 0.72, 0.65),
 		}
 	var info: Dictionary = ElementDataRef.get_info(emblem_id)
@@ -555,6 +890,7 @@ static func get_emblem_info(emblem_id: String) -> Dictionary:
 		"id": emblem_id,
 		"label": str(info.get("name", emblem_id)),
 		"icon": str(info.get("icon", ElementDataRef.DEFAULT_ICON)),
+		"icon_asset_key": str(info.get("icon_asset_key", "element/%s/icon" % emblem_id)),
 		"color": info.get("color", Color(0.40, 0.72, 0.65)),
 	}
 
@@ -580,6 +916,7 @@ func get_player_emblem_id() -> String:
 func set_player_profile(display_name: String, emblem_id: String = DEFAULT_EMBLEM_ID, title: String = DEFAULT_PROFILE_TITLE) -> bool:
 	if not validate_player_name(display_name).is_empty():
 		return false
+	var was_new := not has_player_profile()
 	var clean_name := sanitize_player_name(display_name)
 	var clean_emblem := emblem_id if PROFILE_EMBLEM_ORDER.has(emblem_id) else DEFAULT_EMBLEM_ID
 	var clean_title := title if PROFILE_TITLES.has(title) else DEFAULT_PROFILE_TITLE
@@ -596,6 +933,8 @@ func set_player_profile(display_name: String, emblem_id: String = DEFAULT_EMBLEM
 	}
 	save_campaign_progress()
 	profile_changed.emit(player_profile.duplicate())
+	if _can_sync_remote():
+		sync_profile_to_server(was_new)
 	return true
 
 
@@ -619,7 +958,7 @@ func get_unlocked_achievement_count() -> int:
 
 
 func get_achievement_progress(ach_id: String) -> Dictionary:
-	var ach := AchievementDataRef.get_by_id(ach_id)
+	var ach := get_achievement_by_id(ach_id)
 	if ach.is_empty():
 		return {"current": 0, "target": 1, "unlocked": false}
 	var target := maxi(1, int(ach.get("target", 1)))
@@ -640,7 +979,7 @@ func get_achievement_progress(ach_id: String) -> Dictionary:
 func unlock_achievement(ach_id: String) -> bool:
 	if unlocked_achievements.has(ach_id):
 		return false
-	var ach := AchievementDataRef.get_by_id(ach_id)
+	var ach := get_achievement_by_id(ach_id)
 	if ach.is_empty():
 		return false
 	unlocked_achievements[ach_id] = int(Time.get_unix_time_from_system())
@@ -684,7 +1023,11 @@ func reset_campaign_progress() -> void:
 	if current_stage_index >= 0:
 		current_stage_index = 0
 	sanitize_loadout_for_unlocks()
+	_suppress_remote_sync = true
 	save_campaign_progress()
+	_suppress_remote_sync = false
+	if _can_sync_remote():
+		reset_remote_progress()
 
 
 func save_campaign_progress() -> void:
@@ -712,6 +1055,287 @@ func save_campaign_progress() -> void:
 		cfg.set_value("profile", "created_at", int(player_profile.get("created_at", 0)))
 		cfg.set_value("profile", "updated_at", int(player_profile.get("updated_at", 0)))
 	cfg.save(save_path)
+	if not _suppress_remote_sync and _can_sync_remote():
+		_schedule_progress_sync()
+
+
+# ---------- Sinkronisasi CRUD Player ke Backend API (GET, POST, PATCH/PUT, DELETE) ----------
+
+func _get_api_client(api_node: Node = null) -> Node:
+	if api_node != null:
+		return api_node
+	if is_inside_tree():
+		return get_node_or_null("/root/ApiClient")
+	return null
+
+
+func _can_sync_remote(api_node: Node = null) -> bool:
+	if not online_sync_enabled or not persistence_enabled:
+		return false
+	var api := _get_api_client(api_node)
+	return api != null and bool(api.get("online_enabled")) and api.is_inside_tree()
+
+
+func _schedule_progress_sync() -> void:
+	if _sync_debounce_queued or not has_player_profile():
+		return
+	var api := _get_api_client()
+	if api == null or not api.has_session():
+		return
+	_sync_debounce_queued = true
+	call_deferred("_flush_debounced_progress_sync")
+
+
+func _flush_debounced_progress_sync() -> void:
+	_sync_debounce_queued = false
+	if _can_sync_remote() and has_player_profile():
+		sync_progress_to_server()
+
+
+func build_progress_payload(device_profile: String = "desktop") -> Dictionary:
+	return {
+		"campaign": {
+			"highest_unlocked_stage": highest_unlocked_stage,
+			"cleared_stages": cleared_stages.duplicate(),
+			"stage_best_times": stage_best_times.duplicate(),
+			"unlocked_elements": unlocked_elements.duplicate(),
+		},
+		"loadout": {
+			"slot_0_weapon_id": get_slot_weapon_id(0),
+			"slot_1_weapon_id": get_slot_weapon_id(1),
+			"active_slot": active_slot,
+		},
+		"achievements": {
+			"unlocked": unlocked_achievements.duplicate(),
+			"stats": achievement_stats.duplicate(),
+			"sets": achievement_sets.duplicate(true),
+		},
+		"settings": {
+			"device_profile": device_profile,
+			"master_volume": master_volume,
+			"mouse_sensitivity": mouse_sensitivity,
+			"touch_controls_mode": touch_controls_mode,
+			"hud_layout": hud_layout.duplicate(true),
+		},
+	}
+
+
+func apply_server_player_state(payload: Dictionary) -> void:
+	if payload.is_empty():
+		return
+	_suppress_remote_sync = true
+
+	var p_data: Variant = payload.get("player", null)
+	if p_data is Dictionary:
+		var pname := sanitize_player_name(str(p_data.get("display_name", p_data.get("name", ""))))
+		if validate_player_name(pname).is_empty():
+			var emb := str(p_data.get("emblem_id", p_data.get("emblem", DEFAULT_EMBLEM_ID)))
+			if not PROFILE_EMBLEM_ORDER.has(emb):
+				emb = DEFAULT_EMBLEM_ID
+			var ttl := str(p_data.get("title", DEFAULT_PROFILE_TITLE))
+			if not PROFILE_TITLES.has(ttl):
+				ttl = DEFAULT_PROFILE_TITLE
+			var now := int(Time.get_unix_time_from_system())
+			player_profile = {
+				"id": str(p_data.get("id", player_profile.get("id", ""))),
+				"name": pname,
+				"emblem": emb,
+				"title": ttl,
+				"created_at": int(p_data.get("created_at", now)),
+				"updated_at": int(p_data.get("updated_at", now)),
+			}
+
+	var camp: Variant = payload.get("campaign", null)
+	if camp is Dictionary:
+		highest_unlocked_stage = clampi(int(camp.get("highest_unlocked_stage", highest_unlocked_stage)), 0, maxi(0, CAMPAIGN_STAGES.size() - 1))
+		if camp.get("cleared_stages", null) is Dictionary:
+			cleared_stages = (camp["cleared_stages"] as Dictionary).duplicate()
+		if camp.get("stage_best_times", null) is Dictionary:
+			stage_best_times = (camp["stage_best_times"] as Dictionary).duplicate()
+		if camp.get("unlocked_elements", null) is Array:
+			var next_els: Array[String] = []
+			for el in STARTER_ELEMENTS:
+				if not next_els.has(el):
+					next_els.append(el)
+			for el in camp["unlocked_elements"]:
+				var sym := str(el).strip_edges()
+				if not sym.is_empty() and not next_els.has(sym):
+					next_els.append(sym)
+			unlocked_elements.assign(next_els)
+
+	var ld: Variant = payload.get("loadout", null)
+	if ld is Dictionary:
+		var s0 := str(ld.get("slot_0_weapon_id", get_slot_weapon_id(0)))
+		var s1 := str(ld.get("slot_1_weapon_id", ""))
+		if not s0.is_empty():
+			loadout_weapons.assign([s0, s1])
+			active_slot = clampi(int(ld.get("active_slot", 0)), 0, 1)
+			if active_slot == 1 and loadout_weapons[1].is_empty():
+				active_slot = 0
+			selected_weapon_id = loadout_weapons[active_slot]
+
+	var ach: Variant = payload.get("achievements", null)
+	if ach is Dictionary:
+		if ach.get("unlocked", null) is Dictionary:
+			unlocked_achievements.clear()
+			for aid in ach["unlocked"]:
+				var key := str(aid)
+				if not get_achievement_by_id(key).is_empty():
+					unlocked_achievements[key] = int(ach["unlocked"][aid])
+		if ach.get("stats", null) is Dictionary:
+			achievement_stats.clear()
+			for sk in ach["stats"]:
+				achievement_stats[str(sk)] = maxi(0, int(ach["stats"][sk]))
+		if ach.get("sets", null) is Dictionary:
+			achievement_sets.clear()
+			for set_k in ach["sets"]:
+				var arr = ach["sets"][set_k]
+				if arr is Array:
+					var clean_arr: Array = []
+					for v in arr:
+						var s := str(v)
+						if not s.is_empty() and not clean_arr.has(s):
+							clean_arr.append(s)
+					achievement_sets[str(set_k)] = clean_arr
+
+	var stg: Variant = payload.get("settings", null)
+	if stg is Dictionary:
+		if stg.has("master_volume"):
+			apply_master_volume(float(stg["master_volume"]))
+		if stg.has("mouse_sensitivity"):
+			mouse_sensitivity = clampf(float(stg["mouse_sensitivity"]), 0.0005, 0.02)
+		if stg.has("touch_controls_mode"):
+			touch_controls_mode = clampi(int(stg["touch_controls_mode"]), TouchMode.AUTO, TouchMode.OFF)
+		if stg.has("hud_layout"):
+			hud_layout = _sanitize_hud_layout(stg["hud_layout"])
+
+	sanitize_loadout_for_unlocks()
+	save_campaign_progress()
+	_suppress_remote_sync = false
+	profile_changed.emit(player_profile.duplicate())
+
+
+func sync_player_from_server(api_node: Node = null) -> Dictionary:
+	var api := _get_api_client(api_node)
+	if api == null or not api.has_session():
+		return {"ok": false, "error": "no_session"}
+	var res: Dictionary = await api.get_json("/players/%s" % str(api.get("player_id")).uri_encode())
+	if bool(res.get("ok", false)) and res.get("data", null) is Dictionary:
+		apply_server_player_state(res["data"])
+	return res
+
+
+func sync_profile_to_server(is_create: bool = false, api_node: Node = null) -> Dictionary:
+	var api := _get_api_client(api_node)
+	if api == null or not has_player_profile():
+		return {"ok": false, "error": "no_profile_or_api"}
+
+	if is_create or not api.has_session():
+		var create_body := {
+			"device_id": api.ensure_device_id(),
+			"display_name": get_player_name(),
+			"emblem_id": get_player_emblem_id(),
+			"title": get_player_title(),
+		}
+		var res: Dictionary = await api.post_json("/players", create_body)
+		if bool(res.get("ok", false)) and res.get("data", null) is Dictionary:
+			var data: Dictionary = res["data"]
+			var tok := str(data.get("access_token", ""))
+			var p_obj: Variant = data.get("player", {})
+			var pid := str(p_obj.get("id", "")) if p_obj is Dictionary else str(data.get("id", ""))
+			if not pid.is_empty() and not tok.is_empty():
+				api.set_session(pid, tok)
+				player_profile["id"] = pid
+				_suppress_remote_sync = true
+				save_campaign_progress()
+				_suppress_remote_sync = false
+				await sync_progress_to_server(api)
+		return res
+
+	var pid_str := str(api.get("player_id"))
+	var patch_path := "/players/%s" % pid_str.uri_encode()
+	var patch_body := {
+		"display_name": get_player_name(),
+		"emblem_id": get_player_emblem_id(),
+		"title": get_player_title(),
+	}
+	var patch_res: Dictionary = await api.patch_json(patch_path, patch_body)
+	if not bool(patch_res.get("ok", false)) and int(patch_res.get("status", 0)) == 0:
+		api.enqueue_sync("PATCH", patch_path, patch_body, "profile_patch")
+	return patch_res
+
+
+func sync_progress_to_server(api_node: Node = null) -> Dictionary:
+	var api := _get_api_client(api_node)
+	if api == null or not api.has_session():
+		return {"ok": false, "error": "no_session"}
+	var pid_str := str(api.get("player_id"))
+	var path := "/players/%s/progress" % pid_str.uri_encode()
+	var body := build_progress_payload(api.get_device_profile())
+	var res: Dictionary = await api.put_json(path, body)
+	if not bool(res.get("ok", false)) and int(res.get("status", 0)) == 0:
+		api.enqueue_sync("PUT", path, body, "progress_put")
+	return res
+
+
+func report_battle_run(run_data: Dictionary, api_node: Node = null) -> Dictionary:
+	var api := _get_api_client(api_node)
+	if api == null or not api.has_session():
+		return {"ok": false, "error": "no_session"}
+	var pid_str := str(api.get("player_id"))
+	var path := "/players/%s/battle-runs" % pid_str.uri_encode()
+	var body := {
+		"mode": str(run_data.get("mode", "campaign" if is_campaign_mode() else "creative")),
+		"stage_id": run_data.get("stage_id", null),
+		"result": str(run_data.get("result", "victory")),
+		"duration_sec": maxf(0.0, float(run_data.get("duration_sec", 0.0))),
+		"damage_taken_count": maxi(0, int(run_data.get("damage_taken_count", 0))),
+		"enemies_defeated": maxi(0, int(run_data.get("enemies_defeated", 0))),
+		"total_enemies": maxi(0, int(run_data.get("total_enemies", 0))),
+		"slot_0_weapon_id": get_slot_weapon_id(0),
+		"slot_1_weapon_id": get_slot_weapon_id(1) if not get_slot_weapon_id(1).is_empty() else null,
+	}
+	var res: Dictionary = await api.post_json(path, body)
+	if not bool(res.get("ok", false)) and int(res.get("status", 0)) == 0:
+		api.enqueue_sync("POST", path, body)
+	return res
+
+
+func reset_remote_progress(api_node: Node = null) -> Dictionary:
+	var api := _get_api_client(api_node)
+	if api == null or not api.has_session():
+		return {"ok": false, "error": "no_session"}
+	var pid_str := str(api.get("player_id"))
+	var path := "/players/%s/progress" % pid_str.uri_encode()
+	var res: Dictionary = await api.delete_json(path)
+	if not bool(res.get("ok", false)) and int(res.get("status", 0)) == 0:
+		api.enqueue_sync("DELETE", path, null, "progress_reset")
+	return res
+
+
+func delete_player_profile(api_node: Node = null) -> Dictionary:
+	var api := _get_api_client(api_node)
+	var res := {"ok": true, "status": 200, "data": null, "error": ""}
+	if api != null and api.has_session() and bool(api.get("online_enabled")) and api.is_inside_tree():
+		var pid_str := str(api.get("player_id"))
+		res = await api.delete_json("/players/%s" % pid_str.uri_encode())
+		api.clear_sync_queue()
+		api.clear_session(true)
+	elif api != null:
+		api.clear_sync_queue()
+		api.clear_session(true)
+
+	_suppress_remote_sync = true
+	_reset_progress_memory()
+	_reset_achievements_memory()
+	_reset_profile_memory()
+	loadout_weapons.assign(["h2o_sword", ""])
+	active_slot = 0
+	selected_weapon_id = "h2o_sword"
+	save_campaign_progress()
+	_suppress_remote_sync = false
+	profile_changed.emit({})
+	return res
 
 
 func load_campaign_progress() -> void:
@@ -747,7 +1371,7 @@ func load_campaign_progress() -> void:
 	if loaded_ach is Dictionary:
 		for aid in loaded_ach:
 			var key := str(aid)
-			if not AchievementDataRef.get_by_id(key).is_empty():
+			if not get_achievement_by_id(key).is_empty():
 				unlocked_achievements[key] = int(loaded_ach[aid])
 	var loaded_stats = cfg.get_value("achievements", "stats", {})
 	if loaded_stats is Dictionary:

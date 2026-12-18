@@ -180,7 +180,8 @@ func _refresh_profile_badge() -> void:
 	if _profile_badge_btn == null:
 		return
 	var info := GameData.get_emblem_info(GameData.get_player_emblem_id())
-	var tex := load(str(info["icon"])) as Texture2D
+	var ota := get_node_or_null("/root/OtaUpdater")
+	var tex: Texture2D = ota.load_texture(str(info.get("icon_asset_key", "")), str(info["icon"])) if ota != null else (load(str(info["icon"])) as Texture2D)
 	if tex != null:
 		_profile_emblem_rect.texture = tex
 	if GameData.has_player_profile():
@@ -211,6 +212,9 @@ func _on_profile_badge_pressed() -> void:
 
 func _on_profile_panel_closed() -> void:
 	_refresh_profile_badge()
+	if not GameData.has_player_profile():
+		_open_onboarding_if_needed()
+		return
 	if _profile_opened_from_badge and _profile_badge_btn != null:
 		_profile_badge_btn.call_deferred("grab_focus")
 	else:
