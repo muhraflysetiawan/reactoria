@@ -9,6 +9,7 @@ const MENU_SCENE := "res://scenes/main_menu.tscn"
 const CAMPAIGN_MAP_SCENE := "res://scenes/campaign_map.tscn"
 const COMBINE_SCENE := "res://scenes/combine_element.tscn"
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
+const CommandListPanelScript := preload("res://scripts/command_list_panel.gd")
 const FONT_BOLD := preload("res://assets/fonts/Cinzel-Bold.ttf")
 
 @onready var status_label: Label = %StatusLabel
@@ -56,6 +57,7 @@ var _last_readiness_key: String = ""
 var _sfx_hover: AudioStreamPlayer
 var _sfx_click: AudioStreamPlayer
 var _first_button: Button = null
+var _command_list_panel: CommandListPanelScript = null
 var _hud_defaults: Dictionary = {}
 
 
@@ -419,7 +421,7 @@ func _on_impact_frame_requested(tint: Color, intensity: float, duration: float, 
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if settings_panel.visible:
+	if settings_panel.visible or (_command_list_panel != null and _command_list_panel.visible):
 		return
 	if event.is_action_pressed("pause") or event.is_action_pressed("ui_cancel"):
 		if _state == OverlayState.PLAYING:
@@ -741,6 +743,7 @@ func _open_pause() -> void:
 	var hub_action := {"label": "Peta Campaign", "highlight": false, "callback": func(): _go_to_scene(CAMPAIGN_MAP_SCENE)} if GameData.is_campaign_mode() else {"label": "Menu Utama", "highlight": false, "callback": func(): _go_to_scene(MENU_SCENE)}
 	var actions: Array[Dictionary] = [
 		{"label": "Lanjutkan", "highlight": true, "callback": _resume_game},
+		{"label": "Command List", "highlight": false, "callback": _open_command_list},
 		{"label": "Pengaturan", "highlight": false, "callback": _open_settings},
 		{"label": "Ulangi Arena", "highlight": false, "callback": _retry_arena},
 		{"label": "Ganti Senjata", "highlight": false, "callback": func(): _go_to_scene(COMBINE_SCENE)},
@@ -959,6 +962,15 @@ func _resume_game() -> void:
 
 func _open_settings() -> void:
 	settings_panel.open()
+
+
+func _open_command_list() -> void:
+	if _command_list_panel == null:
+		_command_list_panel = CommandListPanelScript.new()
+		_command_list_panel.closed.connect(_on_settings_closed)
+		add_child(_command_list_panel)
+	var weapon_type := _player.current_weapon_type if _player != null else ""
+	_command_list_panel.open(weapon_type, 0)
 
 
 func _on_settings_closed() -> void:

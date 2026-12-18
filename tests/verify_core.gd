@@ -1123,9 +1123,26 @@ func _run_all_checks() -> void:
 	var esc_lb := InputEventKey.new()
 	esc_lb.physical_keycode = KEY_ESCAPE
 	esc_lb.pressed = true
+	lb_panel._sfx_click.stream = null
 	lb_panel._input(esc_lb)
-	lb_panel._sfx_click.stop()
 	assert(lb_panel.visible == false and lb_panel.is_processing_input() == false, "ESC closes LeaderboardPanel cleanly")
+
+	# CommandListPanel quick-guide check (3 tabs, >=44px controls, ESC close, idle off)
+	var cmd_btn: Button = mm_lb._command_list_btn
+	assert(cmd_btn != null and cmd_btn.custom_minimum_size.y >= 44.0, "CommandListButton >= 44px")
+	mm_lb._sfx_click_player.stream = null
+	mm_lb._on_command_list_pressed()
+	var cmd_panel = mm_lb._command_list_panel
+	assert(cmd_panel != null and cmd_panel.visible == true and cmd_panel.is_processing_input() == true, "CommandListPanel opens & listens for ESC")
+	assert(cmd_panel._list_vbox.get_child_count() == 10, "Controls tab lists all 10 controls")
+	cmd_panel.select_tab(1)
+	assert(cmd_panel._list_vbox.get_child_count() == 5, "Weapons tab lists all 5 weapon classes")
+	cmd_panel.select_tab(2)
+	assert(cmd_panel._list_vbox.get_child_count() == 5, "Reactions tab lists all 5 unique chain reactions")
+	cmd_panel._sfx_click.stream = null
+	cmd_panel._input(esc_lb)
+	assert(cmd_panel.visible == false and cmd_panel.is_processing_input() == false, "ESC closes CommandListPanel cleanly")
+
 	root.remove_child(mm_lb)
 	mm_lb.free()
 	game_data_autoload.reset_player_profile()
