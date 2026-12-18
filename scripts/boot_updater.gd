@@ -98,11 +98,16 @@ func _run_boot_sequence() -> void:
 				detail_label.text = "Seluruh aset sudah mutakhir."
 			progress_bar.value = 85.0
 
-	if api != null and bool(api.get("online_enabled")) and api.has_session():
-		status_label.text = "Menyinkronkan Profil..."
-		detail_label.text = "Mengambil progres terbaru dari database..."
-		await api.flush_sync_queue()
-		await GameData.sync_player_from_server()
+	if api != null and bool(api.get("online_enabled")):
+		if api.has_session():
+			status_label.text = "Menyinkronkan Profil..."
+			detail_label.text = "Mengambil progres terbaru dari database..."
+			await api.flush_sync_queue()
+			await GameData.sync_player_from_server()
+		elif GameData.has_player_profile():
+			status_label.text = "Mengunggah Profil & Rekor..."
+			detail_label.text = "Mendaftarkan profil lokal dan menyinkronkan skor..."
+			await GameData.ensure_session_and_sync(api)
 
 	progress_bar.value = 100.0
 	await get_tree().create_timer(0.18).timeout

@@ -1097,6 +1097,38 @@ func _run_all_checks() -> void:
 	var boot_scene := (load("res://scenes/boot_updater.tscn") as PackedScene).instantiate()
 	assert(boot_scene != null and boot_scene.get_node_or_null("%ProgressBar") != null, "BootUpdater scene instantiates cleanly")
 	boot_scene.free()
+
+	# Leaderboard cache round-trip & LeaderboardPanel smoke check
+	var gd_lb = wd_script.new()
+	gd_lb.persistence_enabled = true
+	gd_lb.online_sync_enabled = false
+	gd_lb.leaderboard_cache_path = "user://_verify_lb_cache_tmp.json"
+	gd_lb.stage_best_times["stage_1"] = 41.2
+	gd_lb._save_leaderboard_cache_stage("stage_1", [{"rank": 1, "player_id": "p1", "display_name": "Aria", "emblem_id": "H", "title": "Pemburu Golem", "best_time_sec": 30.5}], {"rank": 2, "best_time_sec": 41.2}, 1766062000)
+	var cached_lb: Dictionary = gd_lb.get_cached_leaderboard("stage_1")
+	assert((cached_lb.get("entries", []) as Array).size() == 1 and str(cached_lb["entries"][0]["display_name"]) == "Aria", "Leaderboard cache round-trip works")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://_verify_lb_cache_tmp.json"))
+	gd_lb.free()
+
+	game_data_autoload.set_player_profile("Aria", "Cl", game_data_autoload.PROFILE_TITLES[0])
+	game_data_autoload.has_played_intro = true
+	var mm_lb := (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
+	root.add_child(mm_lb)
+	var lb_btn: Button = mm_lb._leaderboard_btn
+	var lb_panel = mm_lb._leaderboard_panel
+	assert(lb_btn != null and lb_btn.custom_minimum_size.y >= 44.0, "LeaderboardButton >= 44px")
+	assert(lb_panel != null and lb_panel.visible == false and lb_panel.is_processing_input() == false, "Hidden LeaderboardPanel disables _input")
+	lb_panel.open(0)
+	assert(lb_panel.visible == true and lb_panel.is_processing_input() == true and lb_panel._stage_option.item_count == game_data_autoload.CAMPAIGN_STAGES.size(), "Opened LeaderboardPanel lists all stages & listens for ESC")
+	var esc_lb := InputEventKey.new()
+	esc_lb.physical_keycode = KEY_ESCAPE
+	esc_lb.pressed = true
+	lb_panel._input(esc_lb)
+	lb_panel._sfx_click.stop()
+	assert(lb_panel.visible == false and lb_panel.is_processing_input() == false, "ESC closes LeaderboardPanel cleanly")
+	root.remove_child(mm_lb)
+	mm_lb.free()
+	game_data_autoload.reset_player_profile()
 	print("VERIFY_API_OTA_OK")
 
 	print("VERIFY_ALL_OPTIMIZATIONS_OK")

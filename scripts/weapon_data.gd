@@ -107,6 +107,7 @@ var player_profile: Dictionary = {}
 var persistence_enabled: bool = true
 var online_sync_enabled: bool = true
 var save_path: String = SAVE_PATH
+var leaderboard_cache_path: String = "user://leaderboard_cache.json"
 var _suppress_remote_sync: bool = false
 var _sync_debounce_queued: bool = false
 
@@ -1336,6 +1337,108 @@ func delete_player_profile(api_node: Node = null) -> Dictionary:
 	_suppress_remote_sync = false
 	profile_changed.emit({})
 	return res
+
+
+func ensure_session_and_sync(api_node: Node = null) -> Dictionary:
+	var api := _get_api_client(api_node)
+	if api == null or not bool(api.get("online_enabled")):
+		return {"ok": false, "offline": true, "error": "offline"}
+	if not has_player_profile():
+		return {"ok": false, "offline": false, "error": "no_profile"}
+
+	if not api.has_session():
+		var reg_res: Dictionary = await sync_profile_to_server(true, api)
+		if not bool(reg_res.get("ok", false)) or not api.has_session():
+			return {"ok": false, "offline": int(reg_res.get("status", 0)) == 0, "error": str(reg_res.get("error", "register_failed"))}
+		return {"ok": true, "offline": false, "registered": true}
+
+	await api.flush_sync_queue()
+	var sync_res: Dictionary = await sync_progress_to_server(api)
+	return {
+		"ok": bool(sync_res.get("ok", false)),
+		"offline": int(sync_res.get("status", 0)) == 0,
+		"registered": false,
+		"error": str(sync_res.get("error", "")),
+	}
+
+
+func _load_leaderboard_cache_all() -> Dictionary:
+	if not persistence_enabled or not FileAccess.file_exists(leaderboard_cache_path):
+		return {}
+	var f := FileAccess.open(leaderboard_cache_path, FileAccess.READ)
+	if f == null:
+		return {}
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	return parsed if parsed is Dictionary else {}
+
+
+func _save_leaderboard_cache_stage(stage_id: String, entries: Array, my_entry: Dictionary, updated_at: int) -> void:
+	if not persistence_enabled or stage_id.is_empty():
+		return
+	var all_cache := _load_leaderboard_cache_all()
+	all_cache[stage_id] = {
+		"stage_id": stage_id,
+		"updated_at": updated_at,
+		"entries": entries.duplicate(true),
+		"my_entry": my_entry.duplicate(true),
+	}
+	var f := FileAccess.open(leaderboard_cache_path, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(JSON.stringify(all_cache))
+	f.close()
+
+
+func get_cached_leaderboard(stage_id: String) -> Dictionary:
+	var all_cache := _load_leaderboard_cache_all()
+	var raw = all_cache.get(stage_id, {})
+	if raw is Dictionary:
+		return raw
+	return {}
+
+
+func get_offline_leaderboard(stage_id: String) -> Dictionary:
+	var local_best := float(stage_best_times.get(stage_id, -1.0))
+	var cached := get_cached_leaderboard(stage_id)
+	var cached_entries: Array = cached.get("entries", []) if cached.get("entries", null) is Array else []
+	var cached_me: Dictionary = cached.get("my_entry", {}) if cached.get("my_entry", null) is Dictionary else {}
+	return {
+		"ok": false,
+		"offline": true,
+		"stage_id": stage_id,
+		"entries": cached_entries,
+		"my_entry": cached_me,
+		"local_best_time": local_best,
+		"cached_at": int(cached.get("updated_at", 0)),
+		"error": "offline",
+	}
+
+
+func fetch_leaderboard(stage_id: String, limit: int = 50, api_node: Node = null) -> Dictionary:
+	var local_best := float(stage_best_times.get(stage_id, -1.0))
+	var api := _get_api_client(api_node)
+	if api != null and bool(api.get("online_enabled")) and api.is_inside_tree():
+		var path := "/leaderboards/%s?limit=%d" % [stage_id.uri_encode(), clampi(limit, 1, 100)]
+		var res: Dictionary = await api.get_json(path)
+		if bool(res.get("ok", false)) and res.get("data", null) is Dictionary:
+			var data: Dictionary = res["data"]
+			var entries: Array = data.get("entries", []) if data.get("entries", null) is Array else []
+			var my_entry: Dictionary = data.get("my_entry", {}) if data.get("my_entry", null) is Dictionary else {}
+			var updated_ts := int(data.get("updated_at", int(Time.get_unix_time_from_system())))
+			_save_leaderboard_cache_stage(stage_id, entries, my_entry, updated_ts)
+			return {
+				"ok": true,
+				"offline": false,
+				"stage_id": stage_id,
+				"entries": entries,
+				"my_entry": my_entry,
+				"local_best_time": local_best,
+				"cached_at": updated_ts,
+				"error": "",
+			}
+
+	return get_offline_leaderboard(stage_id)
 
 
 func load_campaign_progress() -> void:

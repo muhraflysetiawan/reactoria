@@ -9,6 +9,7 @@ const COMBINE_SCENE := "res://scenes/combine_element.tscn"
 const SettingsPanelScript := preload("res://scripts/settings_panel.gd")
 const AchievementsPanelScript := preload("res://scripts/achievements_panel.gd")
 const ProfilePanelScript := preload("res://scripts/profile_panel.gd")
+const LeaderboardPanelScript := preload("res://scripts/leaderboard_panel.gd")
 
 @export var intro_enabled: bool = true
 @export var intro_logo: Texture2D
@@ -37,6 +38,8 @@ var _sfx_hover_player: AudioStreamPlayer
 var _sfx_click_player: AudioStreamPlayer
 var _achievements_panel: AchievementsPanelScript = null
 var _profile_panel: ProfilePanelScript = null
+var _leaderboard_panel: LeaderboardPanelScript = null
+var _leaderboard_btn: Button = null
 var _profile_badge_btn: Button = null
 var _profile_emblem_rect: TextureRect = null
 var _profile_name_label: Label = null
@@ -62,6 +65,12 @@ func _ready() -> void:
 	_achievements_panel.closed.connect(func(): achievements_button.call_deferred("grab_focus"))
 
 	_build_profile_badge()
+	_build_leaderboard_button()
+	_leaderboard_panel = LeaderboardPanelScript.new()
+	add_child(_leaderboard_panel)
+	move_child(_leaderboard_panel, intro_overlay.get_index())
+	_leaderboard_panel.closed.connect(func(): _leaderboard_btn.call_deferred("grab_focus"))
+
 	_profile_panel = ProfilePanelScript.new()
 	add_child(_profile_panel)
 	move_child(_profile_panel, intro_overlay.get_index())
@@ -174,6 +183,58 @@ func _build_profile_badge() -> void:
 	_profile_title_label.add_theme_font_size_override("font_size", 11)
 	_profile_title_label.add_theme_color_override("font_color", Color(0.40, 0.72, 0.65, 1.0))
 	text_col.add_child(_profile_title_label)
+
+
+func _build_leaderboard_button() -> void:
+	var safe := GameData.get_safe_margins(get_viewport())
+	var s_right := float(safe.get("right", 0.0))
+	var s_top := float(safe.get("top", 0.0))
+
+	_leaderboard_btn = Button.new()
+	_leaderboard_btn.name = "LeaderboardButton"
+	_leaderboard_btn.text = "Peringkat"
+	_leaderboard_btn.custom_minimum_size = Vector2(124.0, 50.0)
+	_leaderboard_btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	_leaderboard_btn.tooltip_text = "Lihat papan peringkat global per stage"
+	_leaderboard_btn.anchor_left = 1.0
+	_leaderboard_btn.anchor_right = 1.0
+	_leaderboard_btn.anchor_top = 0.0
+	_leaderboard_btn.anchor_bottom = 0.0
+	_leaderboard_btn.offset_right = -254.0 - s_right
+	_leaderboard_btn.offset_left = -380.0 - s_right
+	_leaderboard_btn.offset_top = 14.0 + s_top
+	_leaderboard_btn.offset_bottom = 66.0 + s_top
+	_leaderboard_btn.add_theme_font_override("font", GameData.UI_FONT_BOLD)
+	_leaderboard_btn.add_theme_font_size_override("font_size", 14)
+	_leaderboard_btn.add_theme_color_override("font_color", Color(0.95, 0.92, 0.85, 1.0))
+	_leaderboard_btn.add_theme_color_override("font_hover_color", Color.WHITE)
+	_leaderboard_btn.add_theme_color_override("font_focus_color", Color.WHITE)
+
+	var sb_n := StyleBoxFlat.new()
+	sb_n.bg_color = Color(0.08, 0.08, 0.11, 0.88)
+	sb_n.border_color = Color(0.55, 0.50, 0.40, 0.85)
+	sb_n.set_border_width_all(2)
+	sb_n.set_corner_radius_all(8)
+	sb_n.content_margin_left = 12.0
+	sb_n.content_margin_right = 12.0
+	sb_n.content_margin_top = 6.0
+	sb_n.content_margin_bottom = 6.0
+
+	var sb_h := sb_n.duplicate() as StyleBoxFlat
+	sb_h.bg_color = Color(0.14, 0.24, 0.23, 0.96)
+	sb_h.border_color = Color(0.40, 0.72, 0.65, 1.0)
+
+	_leaderboard_btn.add_theme_stylebox_override("normal", sb_n)
+	_leaderboard_btn.add_theme_stylebox_override("hover", sb_h)
+	_leaderboard_btn.add_theme_stylebox_override("pressed", sb_h)
+	_leaderboard_btn.add_theme_stylebox_override("focus", sb_h)
+	_leaderboard_btn.mouse_entered.connect(func(): _sfx_hover_player.play())
+	_leaderboard_btn.pressed.connect(func():
+		_sfx_click_player.play()
+		_leaderboard_panel.open(maxi(0, GameData.highest_unlocked_stage))
+	)
+	add_child(_leaderboard_btn)
+	move_child(_leaderboard_btn, _profile_badge_btn.get_index() + 1)
 
 
 func _refresh_profile_badge() -> void:

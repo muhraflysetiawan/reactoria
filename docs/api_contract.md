@@ -239,3 +239,37 @@ Response `200 OK`: `{ "reset": true }`
 Dipanggil saat pemain menekan **Hapus Profil** (konfirmasi 2 klik) di `ProfilePanel`.
 Response `200 OK` atau `204 No Content`.
 
+---
+
+## 3. Global Leaderboard
+
+### `GET /leaderboards/{stage_id}?limit=50`
+Dipanggil saat pemain membuka **Papan Peringkat** untuk melihat rekor waktu tercepat semua pemain pada `stage_id` (`stage_1` s.d. `stage_6`). Header `Authorization: Bearer <token>` bersifat opsional (jika dikirim, server mengisi `my_entry`).
+
+Aturan keamanan server-side (Laravel):
+- Query `player_stage_progress` JOIN `players` dengan filter `is_cleared = TRUE`, `best_time_sec IS NOT NULL`, dan `players.status = 'active'`, diurutkan `best_time_sec ASC, updated_at ASC` (menggunakan index `idx_stage_leaderboard`).
+- Saat menerima `PUT /players/{id}/progress` atau `POST /players/{id}/battle-runs`, pertahankan nilai `LEAST(best_time_sec, new_time)` dan tolak waktu di bawah batas wajar stage.
+- **Jangan pernah** menyertakan kolom `device_id` di respons JSON leaderboard.
+
+Response `200 OK`:
+```json
+{
+  "stage_id": "stage_1",
+  "updated_at": 1766062000,
+  "entries": [
+    {
+      "rank": 1,
+      "player_id": "550e8400-e29b-41d4-a716-446655440000",
+      "display_name": "Aria",
+      "emblem_id": "Cl",
+      "title": "Pemburu Golem",
+      "best_time_sec": 31.4
+    }
+  ],
+  "my_entry": {
+    "rank": 12,
+    "best_time_sec": 42.5
+  }
+}
+```
+
